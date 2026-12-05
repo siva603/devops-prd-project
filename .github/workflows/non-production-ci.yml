@@ -42,19 +42,64 @@ jobs:
       - name: Run npm Dependency Audit (SCA)
         run: |
           {
-            echo "### npm Dependency Audit (Non-Production SCA)"
+            echo "## 1. Dependency & SCA Scan"
+            echo ""
+            echo "### Runtime \`npm audit\` (Production Dependencies Only)"
+            echo ""
+            echo "| Service | Critical | High | Moderate | Low | Total | Status |"
+            echo "| :--- | :---: | :---: | :---: | :---: | :---: | :--- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          DETAILS_LOG=$(mktemp)
+          AUDIT_SUMMARY_FILE="$PWD/npm-audit-summary.txt"
+          : > "$AUDIT_SUMMARY_FILE"
+          for DIR in projects/boutique-microservices/backend/services/* projects/boutique-microservices/frontend; do
+            SVC=$(basename "$DIR")
+            (
+              cd "$DIR"
+              npm install --package-lock-only --ignore-scripts --omit=dev --no-audit --legacy-peer-deps >/dev/null 2>&1 || true
+              AUDIT_JSON=$(npm audit --omit=dev --json 2>/dev/null || true)
+              rm -f package-lock.json
+
+              CRIT=$(echo "$AUDIT_JSON" | jq -r '.metadata.vulnerabilities.critical // 0' 2>/dev/null || echo 0)
+              HIGH=$(echo "$AUDIT_JSON" | jq -r '.metadata.vulnerabilities.high // 0' 2>/dev/null || echo 0)
+              MOD=$(echo "$AUDIT_JSON" | jq -r '.metadata.vulnerabilities.moderate // 0' 2>/dev/null || echo 0)
+              LOW=$(echo "$AUDIT_JSON" | jq -r '.metadata.vulnerabilities.low // 0' 2>/dev/null || echo 0)
+              TOT=$(echo "$AUDIT_JSON" | jq -r '.metadata.vulnerabilities.total // 0' 2>/dev/null || echo 0)
+
+              STATUS="Clean"
+              if [ "${CRIT:-0}" -gt 0 ] || [ "${HIGH:-0}" -gt 0 ]; then
+                STATUS="Needs review"
+              elif [ "${TOT:-0}" -gt 0 ]; then
+                STATUS="Low/Mod only"
+              fi
+              BADGE="✅ Clean"
+              [ "$STATUS" = "Needs review" ] && BADGE="⚠️ Needs review"
+              [ "$STATUS" = "Low/Mod only" ] && BADGE="ℹ️ Low/Mod only"
+              echo "| \`$SVC\` | $CRIT | $HIGH | $MOD | $LOW | $TOT | $BADGE |" >> "$GITHUB_STEP_SUMMARY"
+              printf "  %-18s Critical:%-3s High:%-3s Mod:%-3s Low:%-3s Total:%-3s (%s)\n" "$SVC" "$CRIT" "$HIGH" "$MOD" "$LOW" "$TOT" "$STATUS" >> "$AUDIT_SUMMARY_FILE"
+            )
+          done
+
+          # Also inspect frontend devDependencies separately so build-tool advisories stay visible without polluting runtime SCA
+          (
+            cd projects/boutique-microservices/frontend
+            npm install --package-lock-only --ignore-scripts --no-audit --legacy-peer-deps >/dev/null 2>&1 || true
+            npm audit --audit-level=high > "$DETAILS_LOG" 2>&1 || true
+            rm -f package-lock.json
+          )
+
+          {
+            echo ""
+            echo "<details>"
+            echo "<summary>Frontend dev/build-tool audit details (react-scripts build time only, not in Nginx image)</summary>"
+            echo ""
+            echo '```text'
+            cat "$DETAILS_LOG"
             echo '```'
-            for DIR in projects/boutique-microservices/backend/services/* projects/boutique-microservices/frontend; do
-              SVC=$(basename "$DIR")
-              echo "=== $SVC ==="
-              (
-                cd "$DIR"
-                npm install --package-lock-only --ignore-scripts --omit=dev --no-audit --legacy-peer-deps >/dev/null 2>&1 || true
-                npm audit --omit=dev --audit-level=high || true
-              )
-            done
-            echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$DETAILS_LOG"
 
       - name: Run Trivy SCA & Secret Scan (Repo & Dependencies)
         uses: aquasecurity/trivy-action@8f28faec26515256b6d22074d1d2a8986f4cbd87
@@ -72,12 +117,22 @@ jobs:
         if: always()
         run: |
           if [ -f trivy-fs.json ]; then
+            COUNT=$(bash .github/scripts/trivy-report.sh count trivy-fs.json)
             {
-              echo "### Trivy SCA & Secret Scan"
-              echo '```'
-              bash .github/scripts/trivy-report.sh detail trivy-fs.json
-              echo "Total findings: $(bash .github/scripts/trivy-report.sh count trivy-fs.json)"
-              echo '```'
+              echo ""
+              echo "### Trivy Filesystem SCA & Secret Scan"
+              echo ""
+              echo "**Total fixable HIGH/CRITICAL findings:** \`$COUNT\`"
+              if [ "$COUNT" -gt 0 ]; then
+                echo ""
+                echo "<details>"
+                echo "<summary>View finding details ($COUNT)</summary>"
+                echo ""
+                echo '```text'
+                bash .github/scripts/trivy-report.sh detail trivy-fs.json
+                echo '```'
+                echo "</details>"
+              fi
             } | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
@@ -87,6 +142,14 @@ jobs:
         with:
           name: trivy-fs
           path: trivy-fs.json
+          if-no-files-found: ignore
+
+      - name: Upload npm Audit Summary
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: nonprod-npm-audit
+          path: npm-audit-summary.txt
           if-no-files-found: ignore
 
   # ============================================================================
@@ -110,12 +173,39 @@ jobs:
         run: |
           cd projects/boutique-microservices/backend
           echo "Running unit tests across all 6 backend microservices..."
+          TEST_OUT=$(mktemp)
+          set +e
+          node --test services/*/tests/*.test.mjs | tee "$TEST_OUT"
+          TEST_EXIT=${PIPESTATUS[0]}
+          set -e
+
+          TOTAL=$(grep -E '^# tests ' "$TEST_OUT" | awk '{print $3}' || echo "0")
+          SUITES=$(grep -E '^# suites ' "$TEST_OUT" | awk '{print $3}' || echo "0")
+          PASS=$(grep -E '^# pass ' "$TEST_OUT" | awk '{print $3}' || echo "0")
+          FAIL=$(grep -E '^# fail ' "$TEST_OUT" | awk '{print $3}' || echo "0")
+
           {
-            echo "### Unit Test Results"
+            echo "## 2. Unit Test Results"
+            echo ""
+            echo "| Suites | Total Tests | Passed | Failed | Status |"
+            echo "| :---: | :---: | :---: | :---: | :--- |"
+            if [ "$TEST_EXIT" -eq 0 ]; then
+              echo "| $SUITES | $TOTAL | $PASS | $FAIL | ✅ PASS |"
+            else
+              echo "| $SUITES | $TOTAL | $PASS | $FAIL | ❌ FAIL |"
+            fi
+            echo ""
+            echo "<details>"
+            echo "<summary>View TAP test output</summary>"
+            echo ""
+            echo '```text'
+            cat "$TEST_OUT"
             echo '```'
-            node --test services/*/tests/*.test.mjs | tee /dev/stderr
-            echo '```'
+            echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
+
+          rm -f "$TEST_OUT"
+          exit "$TEST_EXIT"
 
   # ============================================================================
   # Step 5: Code Quality & SAST (Trivy Config/IaC SAST + Optional SonarQube)
@@ -144,13 +234,30 @@ jobs:
         if: always()
         run: |
           if [ -f trivy-sast-config.json ]; then
+            CRIT=$(jq '[.Results[]? | .Misconfigurations[]? | select(.Severity == "CRITICAL")] | length' trivy-sast-config.json || echo 0)
+            HIGH=$(jq '[.Results[]? | .Misconfigurations[]? | select(.Severity == "HIGH")] | length' trivy-sast-config.json || echo 0)
+            COUNT=$((CRIT + HIGH))
+            STATUS="✅ Clean"
+            [ "$COUNT" -gt 0 ] && STATUS="⚠️ $COUNT found"
+
             {
-              echo "### SAST / Misconfiguration Scan (Dockerfiles, K8s, Terraform)"
-              echo '```'
-              jq -r '.Results[]? | .Target as $t | .Misconfigurations[]? | "[\(.Severity)] \(.ID) \(.Title) | \($t)"' trivy-sast-config.json || true
-              COUNT=$(jq '[.Results[]? | .Misconfigurations[]?] | length' trivy-sast-config.json || echo 0)
-              echo "Total HIGH/CRITICAL misconfigurations: $COUNT"
-              echo '```'
+              echo "## 3. Code Quality & SAST"
+              echo ""
+              echo "### Trivy IaC & Config SAST (Dockerfiles, K8s, Terraform)"
+              echo ""
+              echo "| Critical | High | Total | Status |"
+              echo "| :---: | :---: | :---: | :--- |"
+              echo "| $CRIT | $HIGH | $COUNT | $STATUS |"
+              if [ "$COUNT" -gt 0 ]; then
+                echo ""
+                echo "<details>"
+                echo "<summary>View SAST misconfiguration details ($COUNT)</summary>"
+                echo ""
+                echo "| Severity | Rule ID | Title | File |"
+                echo "| :--- | :--- | :--- | :--- |"
+                jq -r '.Results[]? | .Target as $t | .Misconfigurations[]? | "| \(.Severity) | `\(.ID)` | \(.Title) | `\($t)` |"' trivy-sast-config.json || true
+                echo "</details>"
+              fi
             } | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
@@ -233,10 +340,17 @@ jobs:
       - name: Summarize Application Build
         run: |
           {
-            echo "### Application Build Summary"
-            echo "- Backend TypeScript services compiled to \`dist/index.js\`: auth, gateway, orders, product-service, user-service"
-            echo "- Backend JS syntax verified: order-service"
-            echo "- Frontend React bundle built to \`build/index.html\`"
+            echo "## 4. Application Build Summary"
+            echo ""
+            echo "| Service | Artifact | Status |"
+            echo "| :--- | :--- | :--- |"
+            echo "| \`auth\` | \`dist/index.js\` | ✅ Built |"
+            echo "| \`gateway\` | \`dist/index.js\` | ✅ Built |"
+            echo "| \`orders\` | \`dist/index.js\` | ✅ Built |"
+            echo "| \`product-service\` | \`dist/index.js\` | ✅ Built |"
+            echo "| \`user-service\` | \`dist/index.js\` | ✅ Built |"
+            echo "| \`order-service\` | \`src/server.js\` (syntax verified) | ✅ Verified |"
+            echo "| \`frontend\` | \`build/index.html\` (React bundle) | ✅ Built |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ============================================================================
@@ -295,12 +409,17 @@ jobs:
         if: always()
         run: |
           if [ -f "$REPORT_FILE" ]; then
+            COUNT=$(bash .github/scripts/trivy-report.sh count "$REPORT_FILE")
+            STATUS="✅ Clean"
+            [ "$COUNT" -gt 0 ] && STATUS="❌ $COUNT found"
             {
-              echo "### Trivy Container Scan - ${{ matrix.service }}"
-              echo '```'
-              bash .github/scripts/trivy-report.sh detail "$REPORT_FILE"
-              echo "Total findings: $(bash .github/scripts/trivy-report.sh count "$REPORT_FILE")"
-              echo '```'
+              echo "### Trivy Container Scan — \`${{ matrix.service }}\`: $STATUS (\`$COUNT\` HIGH/CRITICAL)"
+              if [ "$COUNT" -gt 0 ]; then
+                echo ""
+                echo '```text'
+                bash .github/scripts/trivy-report.sh detail "$REPORT_FILE"
+                echo '```'
+              fi
             } | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
@@ -388,6 +507,13 @@ jobs:
           path: reports
           merge-multiple: true
 
+      - name: Download npm Audit Summary
+        uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          name: nonprod-npm-audit
+          path: reports
+
       - name: Build Summary and Send E-mail (If SMTP Configured)
         env:
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
@@ -403,6 +529,11 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GATE: ${{ env.TRIVY_EXIT_CODE }}
           SERVICES: "auth gateway orders order-service product-service user-service frontend"
+          SCA_RESULT: ${{ needs.dependency-sca-scan.result }}
+          TEST_RESULT: ${{ needs.unit-tests.result }}
+          SAST_RESULT: ${{ needs.code-quality-sast.result }}
+          BUILD_RESULT: ${{ needs.build-application.result }}
+          CONTAINER_RESULT: ${{ needs.container-build-scan-push.result }}
         run: |
           mkdir -p reports
-          bash .github/scripts/trivy-report.sh email reports
+          bash .github/scripts/nonprod-report.sh reports

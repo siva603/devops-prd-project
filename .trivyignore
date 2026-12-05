@@ -1,0 +1,13 @@
+# Intentional AWS Free Tier / Lab Infrastructure Exceptions for Trivy Config SAST
+# 1. AWS-0040 & AWS-0041: EKS public endpoint enabled so kubectl works from EC2/workstation without paid NAT/VPN.
+AWS-0040
+AWS-0041
+
+# 2. AWS-0039: EKS KMS secret envelope encryption omitted on Free Tier lab cluster to avoid KMS fees / live cluster replacement.
+AWS-0039
+
+# 3. AWS-0164: Public subnet auto-assign IP enabled so EKS worker nodes operate without paid NAT Gateways ($32/mo each).
+AWS-0164
+
+# 4. KSV-0118: PostgreSQL StatefulSet entrypoint initializes PGDATA on EBS (containing root-owned lost+found) before dropping to postgres user.
+KSV-0118

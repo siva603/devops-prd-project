@@ -21,6 +21,12 @@ spec:
           image: <AWS_ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/boutique-auth:latest
           ports:
             - containerPort: 3002
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           resources:
             requests:
               cpu: 100m
@@ -52,6 +58,9 @@ spec:
                 secretKeyRef:
                   name: boutique-secrets
                   key: AUTH_DB_URL
+      volumes:
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service

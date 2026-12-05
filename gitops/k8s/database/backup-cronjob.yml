@@ -14,9 +14,16 @@ spec:
       template:
         spec:
           restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 70
+            fsGroup: 70
           containers:
             - name: pg-backup
               image: postgres:15-alpine
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
               command:
                 - sh
                 - -c
@@ -47,10 +54,14 @@ spec:
               volumeMounts:
                 - name: backup-storage
                   mountPath: /backups
+                - name: tmp
+                  mountPath: /tmp
           volumes:
             - name: backup-storage
               persistentVolumeClaim:
                 claimName: boutique-db-backup-pvc
+            - name: tmp
+              emptyDir: {}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

@@ -13,11 +13,20 @@ spec:
       labels:
         app: order-service
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
       containers:
         - name: order-service
           image: <AWS_ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/boutique-order-service:latest
           ports:
             - containerPort: 3004
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           env:
             - name: NODE_ENV
               value: development
@@ -32,6 +41,9 @@ spec:
               value: "http://auth:3002"
             - name: PRODUCT_SERVICE_URL
               value: "http://product-service:3003"
+      volumes:
+        - name: tmp
+          emptyDir: {}
 
 ---
 

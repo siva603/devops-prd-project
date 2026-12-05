@@ -8,9 +8,15 @@ spec:
   template:
     spec:
       restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
       containers:
         - name: restore
           image: postgres:15-alpine
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
           command:
             - sh
             - -c
@@ -67,7 +73,11 @@ spec:
           volumeMounts:
             - name: dump
               mountPath: /dump
+            - name: tmp
+              mountPath: /tmp
       volumes:
         - name: dump
           configMap:
             name: boutique-db-dump
+        - name: tmp
+          emptyDir: {}
