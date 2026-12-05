@@ -273,6 +273,7 @@ Go to **GitHub Repo (`siva603/devops-prd-project`) → Settings → Secrets and 
 | `MAIL_TO` | Optional (Email) | Recipient email(s) |
 | `MAIL_FROM` | Optional (Email) | Sender email |
 | `SONAR_TOKEN` | Optional (SonarQube) | Token from SonarCloud or SonarQube (`squ_...`) |
+| `NVD_API_KEY` | Optional (OWASP) | Free API key from `nvd.nist.gov` to enable OWASP Dependency-Check |
 
 #### Repository Variables (**Variables** tab)
 
@@ -451,9 +452,11 @@ done
 # 2. Validate order-service JavaScript syntax
 (cd projects/boutique-microservices/backend/services/order-service && npm install --omit=dev --no-audit && node --check src/server.js)
 
-# 3. Build React frontend production bundle
+# 3. Build React frontend production bundle (isolated from parent workspaces)
 (
-  cd projects/boutique-microservices/frontend
+  rm -rf /tmp/frontend-build
+  cp -r projects/boutique-microservices/frontend /tmp/frontend-build
+  cd /tmp/frontend-build
   CI=false GENERATE_SOURCEMAP=false DISABLE_ESLINT_PLUGIN=true TSC_COMPILE_ON_ERROR=true \
   NODE_OPTIONS="--max-old-space-size=2048" \
   npm install --legacy-peer-deps --no-audit

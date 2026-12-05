@@ -144,6 +144,42 @@ jobs:
           path: trivy-fs.json
           if-no-files-found: ignore
 
+      - name: Check OWASP Dependency-Check Configuration
+        id: owasp-check
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: |
+          if [ -n "$NVD_API_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            {
+              echo ""
+              echo "### OWASP Dependency-Check"
+              echo "⏭️ Skipped: add repository secret \`NVD_API_KEY\` (free key from [nvd.nist.gov](https://nvd.nist.gov/developers/request-an-api-key)) to enable full NVD OWASP Dependency-Check alongside npm audit & Trivy SCA."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Run OWASP Dependency-Check
+        if: steps.owasp-check.outputs.enabled == 'true'
+        uses: dependency-check/Dependency-Check_Action@main
+        with:
+          project: 'boutique-microservices'
+          path: 'projects/boutique-microservices'
+          format: 'HTML,JSON'
+          out: 'owasp-reports'
+          args: >
+            --nvdApiKey ${{ secrets.NVD_API_KEY }}
+            --enableRetired
+
+      - name: Summarize & Upload OWASP Dependency-Check Report
+        if: steps.owasp-check.outputs.enabled == 'true' && always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: owasp-dependency-check
+          path: owasp-reports
+          if-no-files-found: ignore
+
       - name: Upload npm Audit Summary
         if: always()
         uses: actions/upload-artifact@v6
@@ -220,6 +256,38 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          package-manager-cache: false
+
+      - name: TypeScript & JavaScript Static Code Quality Check
+        run: |
+          {
+            echo "## 3. Code Quality & SAST"
+            echo ""
+            echo "### Static Type & Syntax Analysis (\`tsc --noEmit\` / \`node --check\`)"
+            echo ""
+            echo "| Service | Check | Status |"
+            echo "| :--- | :--- | :--- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          for SVC in auth gateway orders product-service user-service; do
+            (
+              cd "projects/boutique-microservices/backend/services/$SVC"
+              npm install --no-audit >/dev/null 2>&1
+              npx tsc --noEmit
+            )
+            echo "| \`$SVC\` | TypeScript \`tsc --noEmit\` | ✅ Pass |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+          (
+            cd projects/boutique-microservices/backend/services/order-service
+            node --check src/server.js
+          )
+          echo "| \`order-service\` | JavaScript \`node --check\` | ✅ Pass |" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Run Trivy IaC & Dockerfile SAST Scan
         uses: aquasecurity/trivy-action@8f28faec26515256b6d22074d1d2a8986f4cbd87
         with:
@@ -241,7 +309,6 @@ jobs:
             [ "$COUNT" -gt 0 ] && STATUS="⚠️ $COUNT found"
 
             {
-              echo "## 3. Code Quality & SAST"
               echo ""
               echo "### Trivy IaC & Config SAST (Dockerfiles, K8s, Terraform)"
               echo ""
@@ -332,10 +399,15 @@ jobs:
           TSC_COMPILE_ON_ERROR: true
           NODE_OPTIONS: "--max-old-space-size=2048"
         run: |
-          cd projects/boutique-microservices/frontend
+          # Build in an isolated directory so parent workspaces in projects/boutique-microservices/package.json
+          # cannot hoist conflicting TypeScript/ajv versions from backend services
+          rm -rf /tmp/frontend-build
+          cp -r projects/boutique-microservices/frontend /tmp/frontend-build
+          cd /tmp/frontend-build
           npm install --legacy-peer-deps --no-audit
           npm run build
           test -f build/index.html
+          ls -lh build/static/js/main.*.js
 
       - name: Summarize Application Build
         run: |
@@ -486,6 +558,10 @@ jobs:
           echo "Pushing ${REPO}:${{ env.IMAGE_TAG }} and :nonprod-latest"
           docker push "${REPO}:${{ env.IMAGE_TAG }}"
           docker push "${REPO}:nonprod-latest"
+          {
+            echo ""
+            echo "**ECR Push (\`${{ matrix.service }}\`):** ✅ Pushed \`boutique-${{ matrix.service }}:${{ env.IMAGE_TAG }}\` & \`:nonprod-latest\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # ============================================================================
   # Final Step: Consolidated Trivy Summary & Optional Email Notification
