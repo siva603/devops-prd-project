@@ -24,9 +24,10 @@ RUN set -e; \
     mkdir -p /out && cp -r "$OUT"/. /out/
 
 # ---------- Stage 2: Nginx ----------
-FROM nginx:1.27-alpine
+FROM nginx:alpine-slim
 
-RUN rm -rf /usr/share/nginx/html/*
+RUN apk update && apk upgrade --no-cache && rm -rf /var/cache/apk/* \
+    && rm -rf /usr/share/nginx/html/*
 
 COPY --from=builder /out/ /usr/share/nginx/html/
 COPY nginx.conf /etc/nginx/conf.d/default.conf

@@ -7,7 +7,6 @@
 > **Command Standard**: All instructions are provided primarily for **Linux (EC2 / Ubuntu / Amazon Linux 2023)**, with matching **Windows (PowerShell)** commands included for local development.
 
 ---
-
 ## Table of Contents
 
 1. [AWS Architecture & Cost Guardrails](#1-aws-architecture--cost-guardrails)

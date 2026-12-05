@@ -32,9 +32,12 @@
    - [Post-Provisioning Verification Commands](#post-provisioning-verification-commands)
    - [Deep-Dive Technical Breakdown: Understanding the Core Cluster Commands](#deep-dive-technical-breakdown-understanding-the-core-cluster-commands)
 5. [Phase 4: Kubernetes Deployment, GitOps (ArgoCD) & Single EBS Storage](#5-phase-4-kubernetes-deployment-gitops-argocd--single-ebs-storage)
-   - [Files Involved & Roles](#files-involved-in-phase-4)
+   - [Files Involved in Phase 4](#files-involved-in-phase-4)
+   - [Kubectl CLI Installation & Cluster Authentication](#kubectl-cli-installation--cluster-authentication)
+   - [Deploying with Kustomize (`-k` vs `-f` Error Resolution)](#deploying-with-kustomize--k-vs--f-error-resolution)
    - [Single EBS Volume Storage Configuration](#single-ebs-volume-storage-configuration)
-   - [ArgoCD Deployment & Synchronization (Linux & Windows)](#argocd-deployment--synchronization-linux--windows)
+   - [Pod Lifecycle & Troubleshooting Guide (CrashLoopBackOff, Pending, Evicted)](#pod-lifecycle--troubleshooting-guide-crashloopbackoff-pending-evicted)
+   - [ArgoCD Deployment, Web UI & Synchronization (Linux & Windows)](#argocd-deployment-web-ui--synchronization-linux--windows)
 6. [Phase 5: Enterprise Observability & Monitoring (Prometheus & Grafana)](#6-phase-5-enterprise-observability--monitoring-prometheus--grafana)
    - [Files Involved & Roles](#files-involved-in-phase-5)
    - [How to Log into Prometheus, Grafana & Alertmanager (Local & Production EKS)](#how-to-log-into-prometheus-grafana--alertmanager-local--production-eks)
@@ -706,8 +709,38 @@ Follow every setting, radio button, and checkbox below to generate your keys cle
 ##### Secret 4: `AWS_ACCOUNT_ID`
 * Click **New repository secret**
 * **Name**: `AWS_ACCOUNT_ID`
-* **Secret**: Paste your 12-digit account number (e.g. `123456789012` with no hyphens or spaces)
+* **Secret**: Paste your 12-digit account number (e.g. `011951224967` with no hyphens or spaces)
 * Click **Add secret**.
+
+---
+
+#### 4. GitHub Trivy Security Scanner Results to Email Setup
+
+To receive automated security scan reports whenever code is pushed:
+
+##### A. Generate a Gmail App Password
+1. Log into your Google Account and turn on **2-Step Verification** (if not already enabled).
+2. Go to: [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)
+3. Under **App name**, type `github-ci` and click **Create**.
+4. Google will generate a 16-character password (e.g., `ixpx xanp ncct ulbc`). Copy it immediately.
+
+##### B. Add SMTP Secrets to GitHub (repo > Settings > Secrets and variables > Actions)
+Add these 6 repository secrets:
+* `SMTP_HOST`: `smtp.gmail.com`
+* `SMTP_PORT`: `465`
+* `SMTP_USERNAME`: `sivaprasad911380@gmail.com`
+* `SMTP_PASSWORD`: `ixpx xanp ncct ulbc` *(your 16-character Gmail app password)*
+* `MAIL_TO`: `sivaprasad911380@gmail.com`
+* `MAIL_FROM`: `trivy_results@gmail.com`
+
+---
+
+#### 5. How GitOps Automated Sync Operates
+
+The `update-manifests` job in `.github/workflows/ci.yml` runs **only on the `main` branch** after all 7 images are built, scanned with Trivy, and pushed to Amazon ECR. It automatically performs three actions:
+1. **Checks out the repository**: Pulls the latest state of the codebase.
+2. **Updates Kubernetes manifests**: Edits the manifest files under `gitops/k8s/` and updates image tags to the new Git commit SHA (`<AWS_ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/boutique-<service>:<COMMIT_SHA>`).
+3. **Commits and pushes to GitHub**: Commits the updated YAML manifests back to GitHub with `[skip ci]`. ArgoCD detects the change in GitHub and automatically deploys the new images to the EKS cluster without manual intervention.
 
 ##### Verification in GitHub:
 Once completed, your GitHub Secrets page will display:
@@ -1409,27 +1442,102 @@ terraform validate
 terraform plan -out=tfplan
 
 # 4. Apply the approved infrastructure plan
-terraform apply tfplan
+terraform apply -auto-approve
 ```
-
-**Windows:**
-```powershell
-cd projects\Infrastructure
-
-$ACCOUNT_ID = (aws sts get-caller-identity --query Account --output text)
-terraform init -backend-config="bucket=boutique-terraform-state-$ACCOUNT_ID"
-terraform fmt -check
-terraform validate
-terraform plan -out=tfplan
-terraform apply tfplan
-```
-*(Takes approximately 12–15 minutes to provision the VPC, EKS Control Plane, Node Group, and 7 ECR Repositories).*
 
 ---
 
-### Post-Provisioning Verification Commands
+#### Understanding the Build Time: "Yes, it is creating, and nothing is wrong!"
 
-After `terraform apply` finishes, run these commands to verify that all AWS infrastructure was created successfully:
+When you see:
+```text
+module.eks.aws_eks_cluster.eks: Still creating... [05m40s elapsed]
+```
+Terraform is waiting while AWS builds the EKS control plane across multiple Availability Zones. This is the longest step of the entire apply, and it prints periodic timer updates until it finishes. **Do not press Ctrl+C.**
+
+##### Typical Resource Creation Times Table:
+
+| Step | Resource | What Happens | Typical Time |
+| :---: | :--- | :--- | :---: |
+| **1** | **EKS Control Plane** (`module.eks.aws_eks_cluster.eks`) | AWS provisions Kubernetes API servers, etcd, and ENIs across 3 AZs | 8 to 15 min |
+| **2** | **OIDC Provider & EBS CSI Role** | IAM OpenID Connect federation & IRSA role creation | Under 1 min |
+| **3** | **Managed Node Group** (`module.eks.aws_eks_node_group.node_group`) | Boots 1 `m7i-flex.large` EC2 instance and joins it to the cluster | 3 to 6 min |
+| **4** | **EBS CSI Add-on** (`module.eks.aws_eks_addon.ebs_csi`) | Installs the AWS EBS block storage CSI driver | 1 to 3 min |
+| **5** | **Namespaces** (`argocd` & `monitoring`) | Creates Kubernetes namespaces | ~5 seconds |
+| **6** | **Helm Release: Argo CD** | Installs Argo CD controllers, server, and CRDs (timeout: 5 min) | 2 to 5 min |
+| **7** | **Helm Release: Prometheus Stack** | Installs Prometheus, Grafana, Alertmanager & Node Exporters (timeout: 10 min) | 5 to 10 min |
+| **Total** | **Full Infrastructure Stack** | **32 Resources provisioned cleanly** | **~20 to 35 minutes** |
+
+> [!TIP]
+> **If You Hit a 15-Minute Token Expiry Error**:  
+> AWS STS security tokens generated for EKS have a strict 15-minute validity window. If creating the cluster takes ~19 minutes, simply re-run:
+> ```bash
+> terraform apply -auto-approve
+> ```
+> Terraform will refresh the state in 1 second, fetch a fresh authentication token, and complete the remaining Helm charts without rebuilding the cluster!
+
+---
+
+### Post-Provisioning Verification Commands (CLI & Terraform State)
+
+After `terraform apply` finishes, run these commands to inspect all managed resources:
+
+```bash
+cd ~/devops-prd-project/projects/Infrastructure
+
+# 1. List everything Terraform manages in this project
+terraform state list
+
+# 2. Count total managed resources (data sources excluded - should be ~32)
+terraform state list | grep -v '^data\.' | wc -l
+
+# 3. Inspect deep technical details of the core components
+terraform state show module.eks.aws_eks_cluster.eks
+terraform state show module.eks.aws_eks_node_group.node_group
+terraform state show module.argocd.helm_release.argocd
+terraform state show module.argocd.helm_release.monitoring
+
+# 4. View all Terraform Outputs
+terraform output
+terraform output cluster_endpoint
+
+# 5. Overall verification check (should report "No changes. Your infrastructure matches the configuration.")
+terraform plan
+```
+
+---
+
+### Post-Provisioning Verification in the AWS Management Console UI
+
+You can also visually verify all provisioned resources in the AWS Web Console:
+
+| AWS Service | Where to Look in AWS Console | What to Verify |
+| :--- | :--- | :--- |
+| **Amazon VPC** | Console → **VPC** → **Your VPCs** | Verify `EKS-Demo-VPC` (`10.1.0.0/16`) with 3 subnets (`10.1.1.0/24`, `10.1.2.0/24`, `10.1.3.0/24`), 1 Internet Gateway (`EKS-Demo-VPC-igw`), and Route Table. |
+| **Amazon EKS** | Console → **Elastic Kubernetes Service** → **Clusters** | Click `eks-cluster`. Status must be **Active** (Kubernetes version 1.31).<br>• Under **Compute** tab: Verify `eks-node-group` is Active.<br>• Under **Add-ons** tab: Verify `aws-ebs-csi-driver` is Active. |
+| **Amazon ECR** | Console → **Elastic Container Registry** → **Repositories** | Verify all 7 repositories exist with the project prefix: `boutique-auth`, `boutique-frontend`, `boutique-gateway`, `boutique-order-service`, `boutique-orders`, `boutique-product-service`, `boutique-user-service`. |
+| **Amazon S3** | Console → **Amazon S3** → **Buckets** | Click `boutique-terraform-state-011951224967`. Click `boutique/infrastructure/` and see `terraform.tfstate`. Click **Versions** toggle to confirm history is enabled. |
+| **Amazon EC2** | Console → **EC2** → **Instances** | Verify 1 running instance (`m7i-flex.large`) tagged with `eks-cluster` and `Terraform: true`. |
+
+---
+
+### Safe Infrastructure Teardown & Destruction Commands
+
+When you need to destroy resources to avoid cloud costs at the end of a lab session:
+
+```bash
+cd ~/devops-prd-project/projects/Infrastructure
+
+# 1. Preview resources to be destroyed (should say "Plan: 32 to destroy")
+terraform plan -destroy
+
+# 2. Run destroy in background with live logging (prevents SSH dropouts from corrupting teardown)
+nohup terraform destroy -auto-approve > /tmp/tf-destroy.log 2>&1 &
+tail -f /tmp/tf-destroy.log
+
+# 3. Targeted destroy (if you only want to destroy EKS and ArgoCD while keeping VPC/ECR)
+terraform destroy -target=module.argocd -target=module.eks
+```
 
 #### 1. Verify EKS Cluster Status
 **Linux & Windows:**
@@ -1541,6 +1649,171 @@ gitops/
 
 ---
 
+### Kubectl CLI Installation & Cluster Authentication
+
+Before managing Kubernetes resources on Amazon EKS, the `kubectl` CLI binary must be installed on your host machine (EC2 / Ubuntu or Windows) and authenticated against the active cluster.
+
+#### Step 1: Install `kubectl` (v1.31 Matching EKS Cluster Version)
+
+**Linux (Ubuntu / Amazon Linux 2023 EC2):**
+```bash
+# 1. Download official v1.31.2 release binary
+curl -LO "https://dl.k8s.io/release/v1.31.2/bin/linux/amd64/kubectl"
+
+# 2. Download and verify SHA256 checksum
+curl -LO "https://dl.k8s.io/release/v1.31.2/bin/linux/amd64/kubectl.sha256"
+echo "$(cat kubectl.sha256)  kubectl" | sha256sum --check
+# Expected output: kubectl: OK
+
+# 3. Install to /usr/local/bin with root ownership and execute permissions
+sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
+rm -f kubectl kubectl.sha256
+
+# 4. Verify client version
+kubectl version --client
+
+# 5. Enable bash auto-completion and configure the 'k' shortcut alias
+echo 'source <(kubectl completion bash)' >> ~/.bashrc
+echo 'alias k=kubectl' >> ~/.bashrc
+echo 'complete -o default -F __start_kubectl k' >> ~/.bashrc
+source ~/.bashrc
+```
+
+**Windows (PowerShell):**
+```powershell
+# Option A: Install via Windows Package Manager
+winget install -e --id Kubernetes.kubectl
+
+# Option B: Direct curl download
+curl.exe -LO "https://dl.k8s.io/release/v1.31.2/bin/windows/amd64/kubectl.exe"
+# Move kubectl.exe into a folder on your System PATH (e.g. C:\Windows\System32)
+kubectl version --client
+```
+
+---
+
+#### Step 2: Connect `kubectl` to your Amazon EKS Cluster
+
+Download the cluster Certificate Authority and configure an IAM STS dynamic authenticator in local `~/.kube/config`:
+
+**Linux & Windows:**
+```bash
+# Download EKS cluster context
+aws eks update-kubeconfig --region us-east-1 --name eks-cluster
+
+# Verify active context
+kubectl config current-context
+# Expected: arn:aws:eks:us-east-1:011951224967:cluster/eks-cluster
+
+# Verify node readiness across the cluster
+kubectl get nodes -o wide
+```
+
+##### Visual Reference (Worker Node Status):
+```text
+NAME                         STATUS   ROLES    AGE   VERSION               INTERNAL-IP   OS-IMAGE             INSTANCE-TYPE
+ip-10-1-1-142.ec2.internal   Ready    <none>   15m   v1.31.2-eks-a226768   10.1.1.142    Amazon Linux 2023    m7i-flex.large
+```
+
+---
+
+### Deploying with Kustomize (`-k` vs `-f` Error Resolution)
+
+When deploying workloads, engineers sometimes encounter this syntax failure:
+```bash
+root@ip-172-31-19-83:~/devops-prd-project/gitops# kubectl apply -f kustomization.yml 
+error: resource mapping not found for name: "" namespace: "" from "kustomization.yml": no matches for kind "Kustomization" in version "kustomize.config.k8s.io/v1beta1"
+ensure CRDs are installed first
+```
+
+#### Why Did This Error Occur?
+* **`-f` (File) Flag**: Tells `kubectl` to transmit the YAML directly to the Kubernetes API server expecting an active API Resource (like a Pod, Service, or CRD).
+* **`kind: Kustomization` is NOT a Kubernetes API resource**: It is a client-side instruction file for the Kustomize engine. Standard Kubernetes clusters do not have an API endpoint or Custom Resource Definition (CRD) for `kustomize.config.k8s.io/v1beta1`.
+* **`-k` (Kustomize Directory) Flag**: Instructs `kubectl` to trigger its built-in Kustomize engine locally first, parse `kustomization.yml`, assemble all declared resources and configMaps into a valid Kubernetes manifest stream, and then apply them to the cluster.
+
+---
+
+#### The Proper Commands: Deploying the Entire Stack
+
+Navigate into the `gitops/` directory and use the `-k` flag:
+
+**Linux:**
+```bash
+cd ~/devops-prd-project/gitops
+
+# 1. Preview what Kustomize generates without applying (Dry-Run / Lint)
+kubectl kustomize .
+
+# 2. Apply all microservices, database, configs, and networking in one command
+kubectl apply -k .
+
+# 3. (Optional) If you need to completely tear down all resources later:
+# kubectl delete -k .
+```
+
+**Windows (PowerShell):**
+```powershell
+cd ~/devops-prd-project/gitops
+kubectl apply -k .
+```
+
+##### Visual Reference (Successful Kustomize Apply):
+```text
+namespace/boutique created
+secret/boutique-secrets created
+configmap/boutique-db-dump created
+service/postgres-headless created
+service/gateway created
+service/auth created
+service/product-service created
+service/order-service created
+service/orders created
+service/user-service created
+service/frontend created
+deployment.apps/gateway created
+deployment.apps/auth created
+deployment.apps/product-service created
+deployment.apps/order-service created
+deployment.apps/orders created
+deployment.apps/user-service created
+deployment.apps/frontend created
+statefulset.apps/boutique-postgres created
+horizontalpodautoscaler.autoscaling/product-service-hpa created
+poddisruptionbudget.policy/boutique-pdb created
+ingress.networking.k8s.io/boutique-ingress created
+cronjob.batch/boutique-db-backup created
+```
+
+---
+
+#### Alternative: Granular Step-by-Step Manifest Application
+
+If you prefer to debug or bring up services one by one:
+
+```bash
+cd ~/devops-prd-project/gitops
+
+# 1. Namespace & Secrets
+kubectl apply -f namespace.yml
+kubectl apply -f secrets.yml
+
+# 2. Database Headless Service & PostgreSQL StatefulSet
+kubectl apply -f k8s/database/service.yml
+kubectl apply -f k8s/database/statefulset.yml
+
+# 3. Backend Microservices
+kubectl apply -f k8s/backend/
+
+# 4. Frontend Web App
+kubectl apply -f k8s/frontend/
+
+# 5. Production Reliability (HPA & PodDisruptionBudgets)
+kubectl apply -f k8s/hpa.yml
+kubectl apply -f k8s/pdb.yml
+```
+
+---
+
 ### Single EBS Volume Storage Configuration
 
 In [`gitops/k8s/database/statefulset.yml`](file:///c:/Users/U%20SIVA/Downloads/devops-ai-playbook-main/devops-ai-playbook-main/gitops/k8s/database/statefulset.yml):
@@ -1558,24 +1831,157 @@ In [`gitops/k8s/database/statefulset.yml`](file:///c:/Users/U%20SIVA/Downloads/d
             storage: 10Gi
 ```
 
-* **Why Single EBS**: Free Tier accounts include **30 GB of EBS gp2/gp3** per month. Requesting **10 GiB** leaves 20 GiB of free safety margin for backups and node boot volumes, guaranteeing zero storage charges.
-* **Volume Attachment**: The AWS EBS CSI driver automatically binds an Amazon EBS block volume to pod `boutique-postgres-0` in `us-east-1a`. If the pod restarts or is rescheduled, Kubernetes automatically re-attaches the same EBS block volume without data loss.
+#### Why Single EBS on AWS Free Tier?
+* **Cost Safety**: AWS Free Tier includes **30 GB of EBS gp2/gp3 storage** per month. Requesting **10 GiB** for PostgreSQL leaves 20 GiB available for EC2 node boot volumes, completely avoiding unexpected AWS EBS charges.
+* **Dynamic EBS Provisioning via EBS CSI Driver**:
+  1. The AWS EBS CSI Controller receives the PersistentVolumeClaim (`postgres-data-boutique-postgres-0`).
+  2. It invokes the EC2 `CreateVolume` API in the Availability Zone where the worker node resides (`us-east-1a`).
+  3. When `boutique-postgres-0` schedules, the CSI Node Driver invokes `AttachVolume` and formats the filesystem as `ext4` mounted at `/var/lib/postgresql/data`.
+  4. If the pod restarts or reschedules, Kubernetes unmounts and re-attaches the exact same EBS volume, ensuring zero data loss.
+
+#### Verify EBS Storage Provisioning:
+```bash
+# 1. Check PersistentVolumeClaim (Status must be BOUND)
+kubectl get pvc -n boutique
+
+# 2. Check underlying PersistentVolume created by EBS CSI
+kubectl get pv
+
+# 3. Inspect PVC storage details and binding events
+kubectl describe pvc postgres-data-boutique-postgres-0 -n boutique
+```
 
 ---
 
-### ArgoCD Deployment & Synchronization (Linux & Windows)
+### Pod Lifecycle & Troubleshooting Guide (CrashLoopBackOff, Pending, Evicted)
 
-Register the Git repository with ArgoCD:
+After applying manifests, monitor the pods and use this field guide to diagnose issues:
+
+#### 1. Real-Time Cluster Pod Watch
+```bash
+# Watch pods transition through ContainerCreating to Running
+kubectl get pods -n boutique -w
+
+# Inspect pod IP addresses and host worker nodes
+kubectl get pods -n boutique -o wide
+```
+
+##### Visual Reference (All Pods Running):
+```text
+NAME                               READY   STATUS    RESTARTS   AGE     IP            NODE
+auth-789cf6d7b-k98xz               1/1     Running   0          2m      10.1.1.189    ip-10-1-1-142.ec2.internal
+auth-789cf6d7b-p23lm               1/1     Running   0          2m      10.1.1.204    ip-10-1-1-142.ec2.internal
+boutique-postgres-0                1/1     Running   0          3m      10.1.1.115    ip-10-1-1-142.ec2.internal
+frontend-54bfcd9c9b-a78bx          1/1     Running   0          2m      10.1.1.167    ip-10-1-1-142.ec2.internal
+frontend-54bfcd9c9b-r65tz          1/1     Running   0          2m      10.1.1.144    ip-10-1-1-142.ec2.internal
+gateway-65ddbc8774-j12kl           1/1     Running   0          2m      10.1.1.155    ip-10-1-1-142.ec2.internal
+gateway-65ddbc8774-w89px           1/1     Running   0          2m      10.1.1.138    ip-10-1-1-142.ec2.internal
+orders-89c56bd84-m44lp             1/1     Running   0          2m      10.1.1.171    ip-10-1-1-142.ec2.internal
+orders-89c56bd84-x11qa             1/1     Running   0          2m      10.1.1.122    ip-10-1-1-142.ec2.internal
+order-service-6789fcdb-a11bc       1/1     Running   0          2m      10.1.1.199    ip-10-1-1-142.ec2.internal
+product-service-6d8b9fc964-b52kp   1/1     Running   0          2m      10.1.1.160    ip-10-1-1-142.ec2.internal
+product-service-6d8b9fc964-f98rt   1/1     Running   0          2m      10.1.1.178    ip-10-1-1-142.ec2.internal
+user-service-7589d7cb89-c89za      1/1     Running   0          2m      10.1.1.183    ip-10-1-1-142.ec2.internal
+user-service-7589d7cb89-n14we      1/1     Running   0          2m      10.1.1.190    ip-10-1-1-142.ec2.internal
+```
+
+---
+
+#### 2. Troubleshooting Pod Failure States
+
+| Pod State | Root Cause in Enterprise EKS | Diagnostic Command | How to Fix |
+| :--- | :--- | :--- | :--- |
+| **`Pending`** | 1. EBS Volume attachment in progress.<br>2. Worker node out of CPU/Memory capacity.<br>3. PVC not bound. | `kubectl describe pod <pod-name> -n boutique` | Check the **Events** section at the bottom. If waiting for PVC, verify `kubectl get pvc -n boutique`. |
+| **`ContainerCreating`** | 1. Docker image being pulled from ECR.<br>2. EBS CSI volume mounting filesystem. | `kubectl describe pod <pod-name> -n boutique` | Normal for 30–60 seconds while pulling images or attaching EBS block volume. |
+| **`CrashLoopBackOff`** | 1. Database not yet accepting connections.<br>2. Missing database credentials secret.<br>3. Uncaught Node.js exception. | `kubectl logs <pod-name> -n boutique --tail=100`<br>`kubectl logs <pod-name> -n boutique --previous` | Inspect application logs. If DB connection refused, check that `boutique-postgres-0` is Ready and secrets match. |
+| **`ImagePullBackOff` / `ErrImagePull`** | 1. ECR repository name mismatch.<br>2. Image tag does not exist.<br>3. Node IAM role lacks ECR read permissions. | `aws ecr describe-repositories --region us-east-1` | Verify repository name starts with `boutique-*`. Check EKS Node IAM role has `AmazonEC2ContainerRegistryReadOnly`. |
+| **`OOMKilled`** | Process exceeded container memory limit (e.g. 512Mi). | `kubectl describe pod <pod-name> -n boutique \| grep -i oom` | Increase `resources.limits.memory` in deployment manifest or investigate memory leak. |
+
+---
+
+#### 3. Pod Debugging & Live Verification Commands
+
+```bash
+# 1. Connect directly to the PostgreSQL database inside the EKS cluster
+kubectl exec -it boutique-postgres-0 -n boutique -- psql -U postgres -d products_db -c "\dt"
+
+# 2. Test internal DNS resolution and API reachability from the gateway pod
+kubectl exec -it deployment/gateway -n boutique -- wget -qO- http://product-service:3003/products
+
+# 3. Stream live logs from all gateway replicas
+kubectl logs -f deployment/gateway -n boutique --tail=50
+```
+
+---
+
+### ArgoCD Deployment, Web UI & Synchronization (Linux & Windows)
+
+ArgoCD continuously reconciles the desired state declared in your Git repository with the live state of your EKS cluster. The Terraform `argocd` module deployed the ArgoCD control plane into the `argocd` namespace.
+
+#### Step 1: Verify ArgoCD Server Status
+
+```bash
+kubectl get pods -n argocd
+```
+All ArgoCD components (`argocd-server`, `argocd-repo-server`, `argocd-application-controller`, `argocd-redis`) should be `Running`.
+
+---
+
+#### Step 2: Retrieve the Initial ArgoCD Admin Password
+
+The ArgoCD installation generates a cryptographically random admin password stored in a Kubernetes secret:
 
 **Linux:**
 ```bash
-kubectl apply -f gitops/argo-cd.yml -n argocd
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 --decode
+echo ""
+```
+
+**Windows (PowerShell):**
+```powershell
+[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String((kubectl get secret argocd-initial-admin-secret -n argocd -o jsonpath="{.data.password}")))
+```
+* **Default Username**: `admin`
+* **Default Password**: The decoded string output above (e.g., `4zK8nQ2mP...`).
+
+---
+
+#### Step 3: Access the ArgoCD Web UI via Port Forwarding
+
+On an EC2 instance, use `--address 0.0.0.0` to allow external browser connections:
+
+```bash
+kubectl -n argocd port-forward --address 0.0.0.0 svc/argocd-server 8080:443
+```
+
+* **Web Browser URL**: Open `https://<EC2-PUBLIC-IP>:8080` (or `https://localhost:8080` if using SSH port forwarding).
+  > [!NOTE]
+  > Because ArgoCD uses a self-signed TLS certificate by default, your browser will display a certificate warning. Click **Advanced → Proceed to localhost / EC2 IP (unsafe)**.
+* **Log in**: Username: `admin`, Password: `<Retrieved Password>`.
+
+> [!TIP]
+> **Secure Access Alternative (SSH Tunneling from your Laptop)**:  
+> Instead of opening port 8080 in your EC2 security group, run this on your local laptop to tunnel traffic securely through SSH:  
+> `ssh -i <your-key.pem> -L 8080:localhost:8080 -L 3000:localhost:3000 -L 9090:localhost:9090 ubuntu@<EC2-PUBLIC-IP>`  
+> Then open `https://localhost:8080` directly on your laptop!
+
+---
+
+#### Step 4: Register the GitOps Application in ArgoCD
+
+Apply [`gitops/argo-cd.yml`](file:///c:/Users/U%20SIVA/Downloads/devops-ai-playbook-main/devops-ai-playbook-main/gitops/argo-cd.yml) to instruct ArgoCD to track your Git repository:
+
+**Linux:**
+```bash
+cd ~/devops-prd-project/gitops
+kubectl apply -f argo-cd.yml -n argocd
 kubectl get application -n argocd
 ```
 
-**Windows:**
+**Windows (PowerShell):**
 ```powershell
-kubectl apply -f gitops\argo-cd.yml -n argocd
+cd ~/devops-prd-project/gitops
+kubectl apply -f argo-cd.yml -n argocd
 kubectl get application -n argocd
 ```
 
@@ -1585,28 +1991,25 @@ NAME       SYNC STATUS   HEALTH STATUS   REVISION
 boutique   Synced        Healthy         9b8e1f0
 ```
 
-Verify that all pods in the `boutique` namespace are running:
-```bash
-kubectl get pods -n boutique
-```
+---
 
-##### Visual Reference (All Pods Running):
-```text
-NAME                               READY   STATUS    RESTARTS   AGE
-auth-789cf6d7b-k98xz               1/1     Running   0          4m
-auth-789cf6d7b-p23lm               1/1     Running   0          4m
-boutique-postgres-0                1/1     Running   0          5m
-frontend-54bfcd9c9b-a78bx          1/1     Running   0          4m
-frontend-54bfcd9c9b-r65tz          1/1     Running   0          4m
-gateway-65ddbc8774-j12kl           1/1     Running   0          4m
-gateway-65ddbc8774-w89px           1/1     Running   0          4m
-orders-89c56bd84-m44lp             1/1     Running   0          4m
-orders-89c56bd84-x11qa             1/1     Running   0          4m
-order-service-6789fcdb-a11bc       1/1     Running   0          4m
-product-service-6d8b9fc964-b52kp   1/1     Running   0          4m
-product-service-6d8b9fc964-f98rt   1/1     Running   0          4m
-user-service-7589d7cb89-c89za      1/1     Running   0          4m
-user-service-7589d7cb89-n14we      1/1     Running   0          4m
+#### Step 5: How GitOps Auto-Sync Works in Production
+
+```
+Developer pushes code to GitHub
+               │
+               ▼
+GitHub Actions CI triggers:
+  1. Runs npm test across all microservices
+  2. Runs Trivy vulnerability scanner & sends email alert
+  3. Builds Docker images & pushes to Amazon ECR
+  4. Updates image tags in gitops/k8s manifests & commits to main
+               │
+               ▼
+ArgoCD GitOps Controller (EKS):
+  1. Detects new commit hash on main branch
+  2. Runs client-side `kustomize build gitops`
+  3. Reconciles cluster state with zero-downtime rolling update
 ```
 
 ---
@@ -1658,12 +2061,20 @@ echo ""
 
 #### Step 2: Port-Forward Grafana
 
+On an EC2 instance, include `--address 0.0.0.0` to allow external browser connections:
+
 **Linux & Windows:**
 ```bash
-kubectl port-forward svc/kube-prometheus-stack-grafana 3000:80 -n monitoring
+kubectl port-forward --address 0.0.0.0 svc/kube-prometheus-stack-grafana 3000:80 -n monitoring
 ```
-* **URL**: Open `http://localhost:3000` in your web browser.
+* **URL**: Open `http://<EC2-PUBLIC-IP>:3000` (or `http://localhost:3000` via SSH tunnel) in your web browser.
 * Log in with username `admin` and the password retrieved in Step 1.
+
+> [!TIP]
+> **EC2 Security Group vs. SSH Tunneling**:  
+> To view Grafana and Prometheus directly via your EC2 Public IP, ensure your EC2 Security Group permits inbound TCP on ports `3000`, `9090`, and `9093` from your workstation IP.  
+> Alternatively, tunnel all ports securely through SSH without exposing them to the internet:  
+> `ssh -i <your-key.pem> -L 3000:localhost:3000 -L 9090:localhost:9090 -L 9093:localhost:9093 -L 8080:localhost:8080 ubuntu@<EC2-PUBLIC-IP>`
 
 ---
 
@@ -1671,9 +2082,9 @@ kubectl port-forward svc/kube-prometheus-stack-grafana 3000:80 -n monitoring
 
 **Linux & Windows:**
 ```bash
-kubectl port-forward svc/kube-prometheus-stack-prometheus 9090:9090 -n monitoring
+kubectl port-forward --address 0.0.0.0 svc/kube-prometheus-stack-prometheus 9090:9090 -n monitoring
 ```
-* **URL**: Open `http://localhost:9090` in your web browser.
+* **URL**: Open `http://<EC2-PUBLIC-IP>:9090` (or `http://localhost:9090` via SSH tunnel) in your web browser.
 
 ---
 
@@ -1681,9 +2092,9 @@ kubectl port-forward svc/kube-prometheus-stack-prometheus 9090:9090 -n monitorin
 
 **Linux & Windows:**
 ```bash
-kubectl port-forward svc/kube-prometheus-stack-alertmanager 9093:9093 -n monitoring
+kubectl port-forward --address 0.0.0.0 svc/kube-prometheus-stack-alertmanager 9093:9093 -n monitoring
 ```
-* **URL**: Open `http://localhost:9093` in your web browser.
+* **URL**: Open `http://<EC2-PUBLIC-IP>:9093` (or `http://localhost:9093` via SSH tunnel) in your web browser.
 
 ---
 
