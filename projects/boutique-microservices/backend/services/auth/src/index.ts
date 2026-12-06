@@ -11,13 +11,8 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 3002;
 
-const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:3000,http://127.0.0.1:3000')
-  .split(',')
-  .map((origin) => origin.trim())
-  .filter(Boolean);
-
 app.use(helmet());
-app.use(cors({ origin: allowedOrigins, credentials: true }));
+app.use(cors({ origin: (process.env.CORS_ORIGIN || 'http://localhost:3000,http://127.0.0.1:3000').split(','), credentials: true }));
 app.use(express.json());
 
 setupMetrics(app, { serviceName: 'auth', serviceVersion: '1.0.0' });

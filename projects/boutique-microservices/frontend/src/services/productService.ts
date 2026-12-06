@@ -1,5 +1,6 @@
 import apiClient from './api';
 import { Product } from '../types';
+import { parsePrice } from '../utils/formatPrice';
 
 // Helper function to get proper image URL
 const getImageUrl = (product: any): string => {
@@ -27,8 +28,8 @@ export const productService = {
             id: product.id,
             name: product.name,
             description: product.description,
-            price: Number.parseFloat(product.price),
-            originalPrice: product.compare_price ? Number.parseFloat(product.compare_price) : undefined,
+            price: parsePrice(product.price),
+            originalPrice: product.compare_price ? parsePrice(product.compare_price) : undefined,
             imageUrl: product.image_url,
             category: product.category,
             brand: product.brand,
@@ -49,8 +50,8 @@ export const productService = {
         id: product.id,
         name: product.name,
         description: product.description,
-        price: Number.parseFloat(product.price),
-        originalPrice: product.originalPrice ? Number.parseFloat(product.originalPrice) : undefined,
+        price: parsePrice(product.price),
+        originalPrice: product.originalPrice ? parsePrice(product.originalPrice) : undefined,
         imageUrl: getImageUrl(product),
         category: product.category || product.category_id,
         brand: product.brand,
@@ -81,8 +82,8 @@ export const productService = {
         id: product.id,
         name: product.name,
         description: product.description,
-        price: Number.parseFloat(product.price),
-        originalPrice: product.originalPrice ? Number.parseFloat(product.originalPrice) : undefined,
+        price: parsePrice(product.price),
+        originalPrice: product.originalPrice ? parsePrice(product.originalPrice) : undefined,
         imageUrl: getImageUrl(product),
         category: product.category || product.category_id,
         brand: product.brand,

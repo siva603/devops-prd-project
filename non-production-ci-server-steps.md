@@ -504,25 +504,51 @@ pkill -f "http.server 8888"
 
 ---
 
-### Step 4: Automated Unit Testing (`node --test`)
+### Step 4: Automated Unit Testing (`node --test` + Jest Coverage)
 
 ```bash
+# 4A. Backend unit tests (18 tests across 6 suites)
 cd ~/devops-prd-project/projects/boutique-microservices/backend
 node --test services/*/tests/*.test.mjs
 # Expected: # tests 18, # suites 6, # pass 18, # fail 0
+
+# 4B. Frontend Jest unit tests & LCOV coverage (isolated from parent workspaces)
+cd ~/devops-prd-project
+rm -rf /tmp/frontend-test
+cp -r projects/boutique-microservices/frontend /tmp/frontend-test
+(
+  cd /tmp/frontend-test
+  npm install --legacy-peer-deps --no-audit >/dev/null
+  CI=true npx react-scripts test --coverage --watchAll=false --coverageReporters=lcov --coverageReporters=text
+  sed -i 's|^SF:src/|SF:projects/boutique-microservices/frontend/src/|g' coverage/lcov.info
+)
+mkdir -p projects/boutique-microservices/frontend/coverage
+cp /tmp/frontend-test/coverage/lcov.info projects/boutique-microservices/frontend/coverage/lcov.info
 ```
 
 ---
 
-### Step 5: Code Quality & SAST (`tsc --noEmit` + `Trivy Config` + `SonarQube`)
+### Step 5: Code Quality & SAST (`tsc` + Backend Coverage + `Trivy Config` + `SonarQube`)
 
 ```bash
 cd ~/devops-prd-project
 
-# 5A. TypeScript & JS static type/syntax verification
+# 5A. Compile backend TypeScript services & generate backend LCOV coverage
+mkdir -p projects/boutique-microservices/backend/coverage
+: > projects/boutique-microservices/backend/coverage/lcov.info
 for SVC in auth gateway orders product-service user-service; do
-  echo "=== tsc --noEmit: $SVC ==="
-  (cd "projects/boutique-microservices/backend/services/$SVC" && npm install --no-audit >/dev/null && npx tsc --noEmit)
+  echo "=== Building & testing coverage: $SVC ==="
+  (cd "projects/boutique-microservices/backend/services/$SVC" && npm install --no-audit >/dev/null && npm run build)
+  LCOV_TMP=$(mktemp)
+  NODE_ENV=test APP_ENTRY="projects/boutique-microservices/backend/services/$SVC/dist/index.js" \
+    node --enable-source-maps --test --experimental-test-coverage \
+    --test-reporter=lcov --test-reporter-destination="$LCOV_TMP" \
+    projects/boutique-microservices/backend/run-app-coverage.mjs
+  sed -e 's|\\|/|g' \
+      -e "s|^SF:.*/services/${SVC}/src/|SF:projects/boutique-microservices/backend/services/${SVC}/src/|g" \
+      -e "s|^SF:src/|SF:projects/boutique-microservices/backend/services/${SVC}/src/|g" \
+      "$LCOV_TMP" >> projects/boutique-microservices/backend/coverage/lcov.info
+  rm -f "$LCOV_TMP"
 done
 (cd projects/boutique-microservices/backend/services/order-service && node --check src/server.js)
 
@@ -530,15 +556,13 @@ done
 trivy config --severity CRITICAL,HIGH .
 # Expected: 0 HIGH/CRITICAL misconfigurations
 
-# 5C. Run SonarQube Scanner against local SonarQube (http://127.0.0.1:9000)
+# 5C. Run SonarQube Scanner (reads sonar-project.properties automatically, including LCOV coverage)
 docker run --rm \
   --network host \
   -e SONAR_HOST_URL="http://127.0.0.1:9000" \
   -e SONAR_TOKEN="<YOUR_SONAR_TOKEN>" \
   -v "$(pwd):/usr/src" \
-  sonarsource/sonar-scanner-cli \
-  -Dsonar.projectKey=boutique-microservices \
-  -Dsonar.sources=projects/boutique-microservices
+  sonarsource/sonar-scanner-cli
 ```
 
 * **Verify in SonarQube UI**: Open `http://<EC2-PUBLIC-IP>:9000/dashboard?id=boutique-microservices` → check **Quality Gate (Passed)**, **Bugs**, **Vulnerabilities**, **Security Hotspots**, and **Code Smells**.

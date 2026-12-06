@@ -11,14 +11,9 @@ dotenv.config();
 const app = express();
 const PORT: number = Number(process.env.GATEWAY_PORT || process.env.PORT) || 3001;
 
-const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:3000,http://127.0.0.1:3000')
-  .split(',')
-  .map((origin) => origin.trim())
-  .filter(Boolean);
-
 // Security and standard middlewares
 app.use(helmet());
-app.use(cors({ origin: allowedOrigins, credentials: true }));
+app.use(cors({ origin: (process.env.CORS_ORIGIN || 'http://localhost:3000,http://127.0.0.1:3000').split(','), credentials: true }));
 
 // Setup Prometheus metrics
 setupMetrics(app, { serviceName: 'gateway', serviceVersion: '1.0.0' });

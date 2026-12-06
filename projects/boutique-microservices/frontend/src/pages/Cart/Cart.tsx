@@ -27,6 +27,7 @@ import {
 } from '@mui/icons-material';
 import { useCart } from '../../contexts/CartContext';
 import { useNavigate } from 'react-router-dom';
+import { formatPrice } from '../../utils/formatPrice';
 
 const Cart: React.FC = () => {
   const { items, total, removeItem, updateQuantity, clearCart } = useCart();
@@ -123,7 +124,7 @@ const Cart: React.FC = () => {
                           {item.category}
                         </Typography>
                         <Typography variant="body1" color="primary" sx={{ fontWeight: 600 }}>
-                          ${typeof item.price === 'string' ? Number.parseFloat(item.price).toFixed(2) : item.price.toFixed(2)} each
+                          ${formatPrice(item.price)} each
                         </Typography>
                       </Grid>
                       
@@ -178,7 +179,7 @@ const Cart: React.FC = () => {
                       <Grid size={{ xs: 12, sm: 2 }}>
                         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                            ${((typeof item.price === 'string' ? Number.parseFloat(item.price) : item.price) * item.quantity).toFixed(2)}
+                            ${formatPrice(item.price, item.quantity)}
                           </Typography>
                           <IconButton
                             onClick={() => handleRemoveItem(item.id, item.name)}

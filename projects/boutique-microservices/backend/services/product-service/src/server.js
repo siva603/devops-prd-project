@@ -6,11 +6,7 @@ const productModel = require("./models/productModel");
 
 const app = express();
 app.disable("x-powered-by");
-const allowedOrigins = (process.env.CORS_ORIGIN || "http://localhost:3000,http://127.0.0.1:3000")
-  .split(",")
-  .map((origin) => origin.trim())
-  .filter(Boolean);
-app.use(cors({ origin: allowedOrigins, credentials: true }));
+app.use(cors({ origin: (process.env.CORS_ORIGIN || "http://localhost:3000,http://127.0.0.1:3000").split(","), credentials: true }));
 app.use(express.json());
 
 app.get("/health", (req, res) => {

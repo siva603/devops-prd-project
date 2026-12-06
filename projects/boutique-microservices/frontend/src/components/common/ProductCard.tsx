@@ -21,6 +21,7 @@ import {
   Visibility as ViewIcon,
 } from '@mui/icons-material';
 import { Product } from '../../types';
+import { formatPrice } from '../../utils/formatPrice';
 
 interface ProductCardProps {
   product: Product;
@@ -270,10 +271,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
             color="primary"
             fontWeight="bold"
           >
-            ${(() => {
-              const price = typeof product.price === 'string' ? Number.parseFloat(product.price) : product.price;
-              return Number.isNaN(price) || !Number.isFinite(price) ? '0.00' : price.toFixed(2);
-            })()}
+            ${formatPrice(product.price)}
           </Typography>
           
           {product.originalPrice && product.originalPrice > product.price && (
@@ -282,10 +280,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
               color="text.secondary"
               sx={{ textDecoration: 'line-through' }}
             >
-              ${(() => {
-                const price = typeof product.originalPrice === 'string' ? Number.parseFloat(product.originalPrice) : product.originalPrice;
-                return Number.isNaN(price) || !Number.isFinite(price) ? '0.00' : price.toFixed(2);
-              })()}
+              ${formatPrice(product.originalPrice)}
             </Typography>
           )}
         </Box>

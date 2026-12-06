@@ -1,9 +1,6 @@
-import React from 'react';
-import { render, screen } from '@testing-library/react';
-import App from './App';
+import { formatPrice } from './utils/formatPrice';
 
-test('renders learn react link', () => {
-  render(<App />);
-  const linkElement = screen.getByText(/learn react/i);
-  expect(linkElement).toBeInTheDocument();
+test('formats currency values cleanly', () => {
+  expect(formatPrice(199.9)).toBe('199.90');
+  expect(formatPrice('42.5', 2)).toBe('85.00');
 });

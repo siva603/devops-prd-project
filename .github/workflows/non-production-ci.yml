@@ -263,6 +263,51 @@ jobs:
           rm -f "$TEST_OUT"
           exit "$TEST_EXIT"
 
+      - name: Run Frontend Unit Tests & Generate Coverage (LCOV)
+        env:
+          CI: true
+        run: |
+          rm -rf /tmp/frontend-test
+          cp -r projects/boutique-microservices/frontend /tmp/frontend-test
+          cd /tmp/frontend-test
+          npm install --legacy-peer-deps --no-audit >/dev/null
+          TEST_OUT=$(mktemp)
+          set +e
+          npx react-scripts test --coverage --watchAll=false --coverageReporters=lcov --coverageReporters=text | tee "$TEST_OUT"
+          FE_EXIT=${PIPESTATUS[0]}
+          set -e
+
+          # Normalize LCOV SF: paths to repository root so SonarQube matches every file cleanly
+          if [ -f coverage/lcov.info ]; then
+            sed -i 's|^SF:src/|SF:projects/boutique-microservices/frontend/src/|g' coverage/lcov.info
+            mkdir -p "$GITHUB_WORKSPACE/projects/boutique-microservices/frontend/coverage"
+            cp coverage/lcov.info "$GITHUB_WORKSPACE/projects/boutique-microservices/frontend/coverage/lcov.info"
+          fi
+
+          {
+            echo ""
+            echo "### Frontend Unit Tests & Coverage (Jest)"
+            echo ""
+            echo "<details>"
+            echo "<summary>View Jest test & coverage summary</summary>"
+            echo ""
+            echo '```text'
+            tail -n 60 "$TEST_OUT"
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          rm -f "$TEST_OUT"
+          exit "$FE_EXIT"
+
+      - name: Upload Frontend LCOV Coverage
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: frontend-coverage
+          path: projects/boutique-microservices/frontend/coverage/lcov.info
+          if-no-files-found: ignore
+
   # ============================================================================
   # Step 5: Code Quality & SAST (Trivy Config/IaC SAST + Optional SonarQube)
   # ============================================================================
@@ -282,7 +327,7 @@ jobs:
           node-version: 20
           package-manager-cache: false
 
-      - name: TypeScript & JavaScript Static Code Quality Check
+      - name: TypeScript & JavaScript Static Code Quality + Backend Coverage
         run: |
           {
             echo "## 3. Code Quality & SAST"
@@ -293,13 +338,30 @@ jobs:
             echo "| :--- | :--- | :--- |"
           } >> "$GITHUB_STEP_SUMMARY"
 
+          mkdir -p projects/boutique-microservices/backend/coverage
+          : > projects/boutique-microservices/backend/coverage/lcov.info
+
           for SVC in auth gateway orders product-service user-service; do
             (
               cd "projects/boutique-microservices/backend/services/$SVC"
               npm install --no-audit >/dev/null 2>&1
-              npx tsc --noEmit
+              npm run build
             )
-            echo "| \`$SVC\` | TypeScript \`tsc --noEmit\` | ✅ Pass |" >> "$GITHUB_STEP_SUMMARY"
+            echo "| \`$SVC\` | TypeScript \`tsc\` & \`dist/\` check | ✅ Pass |" >> "$GITHUB_STEP_SUMMARY"
+
+            # Generate LCOV mapped back to src/*.ts via Node source maps
+            LCOV_TMP=$(mktemp)
+            NODE_ENV=test APP_ENTRY="projects/boutique-microservices/backend/services/$SVC/dist/index.js" \
+              node --enable-source-maps --test --experimental-test-coverage \
+              --test-reporter=lcov --test-reporter-destination="$LCOV_TMP" \
+              projects/boutique-microservices/backend/run-app-coverage.mjs >/dev/null 2>&1 || true
+            if [ -s "$LCOV_TMP" ]; then
+              sed -e 's|\\|/|g' \
+                  -e "s|^SF:.*/services/${SVC}/src/|SF:projects/boutique-microservices/backend/services/${SVC}/src/|g" \
+                  -e "s|^SF:src/|SF:projects/boutique-microservices/backend/services/${SVC}/src/|g" \
+                  "$LCOV_TMP" >> projects/boutique-microservices/backend/coverage/lcov.info
+            fi
+            rm -f "$LCOV_TMP"
           done
 
           (
@@ -307,6 +369,13 @@ jobs:
             node --check src/server.js
           )
           echo "| \`order-service\` | JavaScript \`node --check\` | ✅ Pass |" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Download Frontend LCOV Coverage
+        uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          name: frontend-coverage
+          path: projects/boutique-microservices/frontend/coverage
 
       - name: Run Trivy IaC & Dockerfile SAST Scan
         uses: aquasecurity/trivy-action@8f28faec26515256b6d22074d1d2a8986f4cbd87
@@ -380,8 +449,7 @@ jobs:
           SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
         with:
           args: >
-            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY || github.event.repository.name }}
-            -Dsonar.sources=projects/boutique-microservices
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY || 'boutique-microservices' }}
 
   # ============================================================================
   # Step 6: Application Build (TypeScript Compile & React Production Bundle)

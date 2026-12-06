@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useReducer, ReactNode } from 'react';
 import { Product } from '../types';
+import { parsePrice } from '../utils/formatPrice';
 
 interface CartItem extends Product {
   quantity: number;
@@ -95,10 +96,7 @@ const cartReducer = (state: CartState, action: CartAction): CartState => {
 };
 
 const calculateTotal = (items: CartItem[]): number =>
-  items.reduce((total, item) => {
-    const price = typeof item.price === 'string' ? Number.parseFloat(item.price) : item.price;
-    return total + (price * item.quantity);
-  }, 0);
+  items.reduce((total, item) => total + (parsePrice(item.price) * item.quantity), 0);
 
 const calculateItemCount = (items: CartItem[]): number =>
   items.reduce((count, item) => count + item.quantity, 0);

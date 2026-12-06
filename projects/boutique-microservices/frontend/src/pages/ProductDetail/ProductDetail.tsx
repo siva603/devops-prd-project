@@ -36,6 +36,7 @@ import { productService } from '../../services/productService';
 import { Product } from '../../types';
 import { useCart } from '../../contexts/CartContext';
 import LoadingSkeleton from '../../components/common/LoadingSkeleton';
+import { formatPrice } from '../../utils/formatPrice';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -208,17 +209,11 @@ const ProductDetail: React.FC = () => {
                 
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 3 }}>
                   <Typography variant="h4" color="primary" sx={{ fontWeight: 700 }}>
-                    ${(() => {
-                      const price = typeof product.price === 'string' ? Number.parseFloat(product.price) : product.price;
-                      return Number.isNaN(price) || !Number.isFinite(price) ? '0.00' : price.toFixed(2);
-                    })()}
+                    ${formatPrice(product.price)}
                   </Typography>
                   {product.originalPrice && product.originalPrice > product.price && (
                     <Typography variant="h6" color="text.secondary" sx={{ textDecoration: 'line-through' }}>
-                      ${(() => {
-                        const price = typeof product.originalPrice === 'string' ? Number.parseFloat(product.originalPrice) : product.originalPrice;
-                        return Number.isNaN(price) || !Number.isFinite(price) ? '0.00' : price.toFixed(2);
-                      })()}
+                      ${formatPrice(product.originalPrice)}
                     </Typography>
                   )}
                   {product.discountPercentage && product.discountPercentage > 0 && (
@@ -454,10 +449,7 @@ const ProductDetail: React.FC = () => {
                     <CardContent>
                       <Typography variant="h6">{relatedProduct.name}</Typography>
                       <Typography variant="h6" color="primary">
-                        ${(() => {
-                          const price = typeof relatedProduct.price === 'string' ? Number.parseFloat(relatedProduct.price) : relatedProduct.price;
-                          return Number.isNaN(price) || !Number.isFinite(price) ? '0.00' : price.toFixed(2);
-                        })()}
+                        ${formatPrice(relatedProduct.price)}
                       </Typography>
                     </CardContent>
                   </Card>
