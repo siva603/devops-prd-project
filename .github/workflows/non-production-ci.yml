@@ -364,6 +364,20 @@ jobs:
             rm -f "$LCOV_TMP"
           done
 
+          for LEGACY_JS in product-service/src/server.js product-service/src/server-fixed.js user-service/src/server.js; do
+            LCOV_TMP=$(mktemp)
+            NODE_ENV=test APP_ENTRY="projects/boutique-microservices/backend/services/$LEGACY_JS" \
+              node --test --experimental-test-coverage \
+              --test-reporter=lcov --test-reporter-destination="$LCOV_TMP" \
+              projects/boutique-microservices/backend/run-app-coverage.mjs >/dev/null 2>&1 || true
+            if [ -s "$LCOV_TMP" ]; then
+              sed -e 's|\\|/|g' \
+                  -e "s|^SF:.*/services/${LEGACY_JS}$|SF:backend/services/${LEGACY_JS}|g" \
+                  "$LCOV_TMP" >> projects/boutique-microservices/backend/coverage/lcov.info
+            fi
+            rm -f "$LCOV_TMP"
+          done
+
           (
             cd projects/boutique-microservices/backend/services/order-service
             node --check src/server.js
