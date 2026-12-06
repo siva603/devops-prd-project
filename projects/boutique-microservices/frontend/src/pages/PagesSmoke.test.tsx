@@ -9,6 +9,7 @@ import Login from './Login/Login';
 import Register from './Register/Register';
 import { productService } from '../services/productService';
 import { orderService } from '../services/orderService';
+import { authService } from '../services/authService';
 
 const mockNavigate = jest.fn();
 const mockLogin = jest.fn();
@@ -48,6 +49,12 @@ jest.mock('../services/productService', () => ({
 jest.mock('../services/orderService', () => ({
   orderService: {
     getUserOrders: jest.fn(),
+  },
+}));
+
+jest.mock('../services/authService', () => ({
+  authService: {
+    register: jest.fn(),
   },
 }));
 
@@ -114,6 +121,7 @@ describe('Frontend Page Smoke & New-Code Coverage', () => {
     (productService.getAll as jest.Mock).mockResolvedValue([mockSampleProduct]);
     (productService.getById as jest.Mock).mockResolvedValue(mockSampleProduct);
     (orderService.getUserOrders as jest.Mock).mockResolvedValue([sampleOrder]);
+    (authService.register as jest.Mock).mockResolvedValue({});
   });
 
   test('renders Home page and loads featured products', async () => {
@@ -148,12 +156,27 @@ describe('Frontend Page Smoke & New-Code Coverage', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/checkout');
   });
 
-  test('renders Login and Register pages and handles login navigation', async () => {
+  test('renders Login page and handles sign-in navigation', async () => {
     render(<Login />);
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/'));
+  });
 
-    render(<Register />);
+  test('renders Register page and navigates to /login on submit', async () => {
+    const { container } = render(<Register />);
     expect(screen.getAllByText('Personal Information').length).toBeGreaterThan(0);
+
+    fireEvent.change(screen.getByLabelText(/first name/i), { target: { value: 'Ada' } });
+    fireEvent.change(screen.getByLabelText(/last name/i), { target: { value: 'Lovelace' } });
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+
+    fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: 'ada@boutique.com' } });
+    fireEvent.change(container.querySelector('#password') as Element, { target: { value: 'Password123!' } });
+    fireEvent.change(container.querySelector('#confirmPassword') as Element, { target: { value: 'Password123!' } });
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+
+    fireEvent.click(container.querySelector('input[name="agreeToTerms"]') as Element);
+    fireEvent.click(screen.getByRole('button', { name: /create account/i }));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/login'));
   });
 });

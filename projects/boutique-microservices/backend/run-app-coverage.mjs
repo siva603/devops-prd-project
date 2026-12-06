@@ -87,6 +87,8 @@ test(`app smoke & route coverage for ${targetRelPath}`, async () => {
     }
 
     if (normalizedTarget.includes('gateway/dist/index.js')) {
+      const rl = targetRequire(path.join(path.dirname(resolvedTarget), 'middleware', 'rateLimiter'));
+      rl.pruneExpiredRateLimits?.();
       const rlRes = await fetch(`${baseUrl}/api/test-ratelimit`);
       assert.equal(rlRes.status, 200);
     }
