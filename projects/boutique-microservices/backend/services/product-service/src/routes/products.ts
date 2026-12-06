@@ -16,8 +16,8 @@ router.get('/', async (req, res) => {
       maxPrice
     } = req.query;
 
-    const pageNum = parseInt(page as string);
-    const limitNum = parseInt(limit as string);
+    const pageNum = Number.parseInt(page as string, 10);
+    const limitNum = Number.parseInt(limit as string, 10);
     const offset = (pageNum - 1) * limitNum;
 
 let whereClause = 'WHERE 1=1';
@@ -75,7 +75,7 @@ let whereClause = 'WHERE 1=1';
       query(productsQuery, allParams)
     ]);
 
-    const total = parseInt(countResult.rows[0].total);
+    const total = Number.parseInt(countResult.rows[0].total, 10);
     const totalPages = Math.ceil(total / limitNum);
 
     const response = {

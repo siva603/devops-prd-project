@@ -94,7 +94,7 @@ const Products: React.FC = () => {
       }
     };
 
-    loadProducts();
+    void loadProducts();
   }, []);
 
   useEffect(() => {

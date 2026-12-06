@@ -123,7 +123,7 @@ const Cart: React.FC = () => {
                           {item.category}
                         </Typography>
                         <Typography variant="body1" color="primary" sx={{ fontWeight: 600 }}>
-                          ${typeof item.price === 'string' ? parseFloat(item.price).toFixed(2) : item.price.toFixed(2)} each
+                          ${typeof item.price === 'string' ? Number.parseFloat(item.price).toFixed(2) : item.price.toFixed(2)} each
                         </Typography>
                       </Grid>
                       
@@ -178,7 +178,7 @@ const Cart: React.FC = () => {
                       <Grid size={{ xs: 12, sm: 2 }}>
                         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                            ${((typeof item.price === 'string' ? parseFloat(item.price) : item.price) * item.quantity).toFixed(2)}
+                            ${((typeof item.price === 'string' ? Number.parseFloat(item.price) : item.price) * item.quantity).toFixed(2)}
                           </Typography>
                           <IconButton
                             onClick={() => handleRemoveItem(item.id, item.name)}

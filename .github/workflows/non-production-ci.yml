@@ -162,6 +162,13 @@ jobs:
 
       - name: Run OWASP Dependency-Check
         if: steps.owasp-check.outputs.enabled == 'true'
+        run: |
+          for DIR in projects/boutique-microservices/backend/services/* projects/boutique-microservices/frontend; do
+            (cd "$DIR" && npm install --package-lock-only --ignore-scripts --omit=dev --no-audit --legacy-peer-deps >/dev/null 2>&1 || true)
+          done
+
+      - name: Execute OWASP Dependency-Check Action
+        if: steps.owasp-check.outputs.enabled == 'true'
         uses: dependency-check/Dependency-Check_Action@main
         with:
           project: 'boutique-microservices'
@@ -172,8 +179,21 @@ jobs:
             --nvdApiKey ${{ secrets.NVD_API_KEY }}
             --enableRetired
 
-      - name: Summarize & Upload OWASP Dependency-Check Report
-        if: steps.owasp-check.outputs.enabled == 'true' && always()
+      - name: Clean Temporary Lockfiles & Summarize OWASP
+        if: ${{ !cancelled() && steps.owasp-check.outputs.enabled == 'true' }}
+        run: |
+          find projects/boutique-microservices -maxdepth 4 -name "package-lock.json" -delete || true
+          if [ -f owasp-reports/dependency-check-report.json ]; then
+            VULN_DEPS=$(jq '[.dependencies[]? | select((.vulnerabilities | length) > 0)] | length' owasp-reports/dependency-check-report.json 2>/dev/null || echo 0)
+            {
+              echo ""
+              echo "### OWASP Dependency-Check"
+              echo "- **Vulnerable dependencies detected:** \`$VULN_DEPS\` (full HTML/JSON report uploaded to Artifacts)"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload OWASP Dependency-Check Report
+        if: ${{ !cancelled() && steps.owasp-check.outputs.enabled == 'true' }}
         uses: actions/upload-artifact@v6
         with:
           name: owasp-dependency-check
@@ -558,9 +578,10 @@ jobs:
           echo "Pushing ${REPO}:${{ env.IMAGE_TAG }} and :nonprod-latest"
           docker push "${REPO}:${{ env.IMAGE_TAG }}"
           docker push "${REPO}:nonprod-latest"
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "${REPO}:${{ env.IMAGE_TAG }}" 2>/dev/null || echo "pushed")
           {
             echo ""
-            echo "**ECR Push (\`${{ matrix.service }}\`):** ✅ Pushed \`boutique-${{ matrix.service }}:${{ env.IMAGE_TAG }}\` & \`:nonprod-latest\`"
+            echo "**ECR Push (\`${{ matrix.service }}\`):** ✅ Pushed \`boutique-${{ matrix.service }}:${{ env.IMAGE_TAG }}\` & \`:nonprod-latest\` (\`${DIGEST}\`)"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ============================================================================

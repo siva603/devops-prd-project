@@ -11,8 +11,13 @@ dotenv.config({ path: './.env' });
 const app = express();
 const PORT = process.env.PORT || 3006;
 
+const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:3000,http://127.0.0.1:3000')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 app.use(helmet());
-app.use(cors());
+app.use(cors({ origin: allowedOrigins, credentials: true }));
 app.use(express.json());
 
 setupMetrics(app, { serviceName: 'user-service', serviceVersion: '1.0.0' });
@@ -49,7 +54,7 @@ const startServer = async () => {
 };
 
 if (process.env.NODE_ENV !== 'test') {
-  startServer();
+  void startServer();
 }
 
 export default app;

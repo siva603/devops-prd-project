@@ -1,146 +1,191 @@
-# Non-Production CI Pipeline & Ubuntu Server Execution Guide
+# Non-Production CI Pipeline & Live Ubuntu DevOps Runbook
 
-> **Target Audience**: DevOps Engineers setting up, triggering, and verifying the full **Non-Production CI Pipeline** both on **GitHub Actions** and manually step-by-step on an **Ubuntu EC2 Server**.  
-> **Companion Workflow**: [`.github/workflows/non-production-ci.yml`](file:///c:/Users/U%20SIVA/Downloads/devops-ai-playbook-main/devops-ai-playbook-main/.github/workflows/non-production-ci.yml)  
-> **Production Workflow (on `main`)**: [`.github/workflows/ci.yml`](file:///c:/Users/U%20SIVA/Downloads/devops-ai-playbook-main/devops-ai-playbook-main/.github/workflows/ci.yml)
+> **Audience**: Real-world IT DevOps & Platform Engineering teams running a complete **Non-Production CI Pipeline** on **GitHub Actions** and verifying every tool step-by-step on a live **Ubuntu EC2 Server**.  
+> **Non-Production Workflow**: [`.github/workflows/non-production-ci.yml`](file:///c:/Users/U%20SIVA/Downloads/devops-ai-playbook-main/devops-ai-playbook-main/.github/workflows/non-production-ci.yml)  
+> **Report & Email Script**: [`.github/scripts/nonprod-report.sh`](file:///c:/Users/U%20SIVA/Downloads/devops-ai-playbook-main/devops-ai-playbook-main/.github/scripts/nonprod-report.sh)  
+> **Production Workflow (`main`)**: [`.github/workflows/ci.yml`](file:///c:/Users/U%20SIVA/Downloads/devops-ai-playbook-main/devops-ai-playbook-main/.github/workflows/ci.yml)
 
 ---
 
 ## Table of Contents
 
-1. [Pipeline Architecture & 10-Step Mapping](#1-pipeline-architecture--10-step-mapping)
-2. [Part A: Ubuntu Server Prerequisites & Tool Installation (Pin-to-Pin)](#2-part-a-ubuntu-server-prerequisites--tool-installation-pin-to-pin)
-   - [Step A1: System Update & 4GB Swap Memory (Prevents Build OOM)](#step-a1-system-update--4gb-swap-memory-prevents-build-oom)
-   - [Step A2: Install & Configure Git + GitHub Login](#step-a2-install--configure-git--github-login)
-   - [Step A3: Install Node.js 20 LTS & npm](#step-a3-install-nodejs-20-lts--npm)
-   - [Step A4: Install Docker Engine, BuildKit & Docker Compose](#step-a4-install-docker-engine-buildkit--docker-compose)
-   - [Step A5: Install Trivy CLI & jq](#step-a5-install-trivy-cli--jq)
-   - [Step A6: Install & Configure AWS CLI v2](#step-a6-install--configure-aws-cli-v2)
-   - [Step A7: (Optional) Install SonarQube Server on Ubuntu + Initial Login & Token Setup](#step-a7-optional-install-sonarqube-server-on-ubuntu--initial-login--token-setup)
-3. [Part B: GitHub Actions Setup, Triggering & Checking Every Tool's Logs](#3-part-b-github-actions-setup-triggering--checking-every-tools-logs)
-   - [Step B1: Required & Optional GitHub Secrets / Variables](#step-b1-required--optional-github-secrets--variables)
-   - [Step B2: Push `non-production-ci.yml` & Trigger the Pipeline via Git](#step-b2-push-non-production-ciyml--trigger-the-pipeline-via-git)
-   - [Step B3: Trigger Manually from GitHub UI (`workflow_dispatch`)](#step-b3-trigger-manually-from-github-ui-workflow_dispatch)
-   - [Step B4: How to Check Logs, Summaries & Artifacts for Each Tool in GitHub](#step-b4-how-to-check-logs-summaries--artifacts-for-each-tool-in-github)
-4. [Part C: Running Every CI Step Manually on Ubuntu Server](#4-part-c-running-every-ci-step-manually-on-ubuntu-server)
-   - [Steps 1–2: Clone Repository & Switch to Non-Production Branch](#steps-12-clone-repository--switch-to-non-production-branch)
-   - [Step 3: Dependency / SCA Scan (`npm audit` + `trivy fs`)](#step-3-dependency--sca-scan-npm-audit--trivy-fs)
+1. [Pipeline Architecture & 10-Step Production Mapping](#1-pipeline-architecture--10-step-production-mapping)
+2. [Lessons Learned: Previous Mistakes Fixed in This Repo](#2-lessons-learned-previous-mistakes-fixed-in-this-repo)
+3. [Part A: AWS EC2 Firewall, Port Binding & Ubuntu Tool Setup (Pin-to-Pin)](#3-part-a-aws-ec2-firewall-port-binding--ubuntu-tool-setup-pin-to-pin)
+   - [Step A1: EC2 Security Group & Port Binding Reference](#step-a1-ec2-security-group--port-binding-reference)
+   - [Step A2: Ubuntu OS Update, 4GB Swap & Socket Inspection Tools](#step-a2-ubuntu-os-update-4gb-swap--socket-inspection-tools)
+   - [Step A3: Install Git & Configure GitHub Login (PAT Token)](#step-a3-install-git--configure-github-login-pat-token)
+   - [Step A4: Install Node.js 20 LTS & npm](#step-a4-install-nodejs-20-lts--npm)
+   - [Step A5: Install Docker Engine, BuildKit & Compose v2](#step-a5-install-docker-engine-buildkit--compose-v2)
+   - [Step A6: Install Trivy CLI & jq](#step-a6-install-trivy-cli--jq)
+   - [Step A7: Install OWASP Dependency-Check CLI & NVD API Key](#step-a7-install-owasp-dependency-check-cli--nvd-api-key)
+   - [Step A8: Install & Configure SonarQube Server on Port 9000 + Initial Login](#step-a8-install--configure-sonarqube-server-on-port-9000--initial-login)
+   - [Step A9: Install & Authenticate AWS CLI v2](#step-a9-install--authenticate-aws-cli-v2)
+4. [Part B: GitHub Secrets, Git Flow & Checking Every Tool's Logs](#4-part-b-github-secrets-git-flow--checking-every-tools-logs)
+   - [Step B1: GitHub Repository Secrets & Variables](#step-b1-github-repository-secrets--variables)
+   - [Step B2: Real IT Team Git Flow (Push, Branch, PR & Trigger)](#step-b2-real-it-team-git-flow-push-branch-pr--trigger)
+   - [Step B3: Manual Trigger (`workflow_dispatch`)](#step-b3-manual-trigger-workflow_dispatch)
+   - [Step B4: How to Inspect Web UI Tables, Logs, Artifacts & Email](#step-b4-how-to-inspect-web-ui-tables-logs-artifacts--email)
+5. [Part C: Live Ubuntu Execution — All 10 CI Steps + Smoke Test](#5-part-c-live-ubuntu-execution--all-10-ci-steps--smoke-test)
+   - [Steps 1–2: Pull Branch & Verify Commit](#steps-12-pull-branch--verify-commit)
+   - [Step 3: Dependency & SCA Scan (`npm audit` + `Trivy FS` + `OWASP Dependency-Check`)](#step-3-dependency--sca-scan-npm-audit--trivy-fs--owasp-dependency-check)
    - [Step 4: Automated Unit Testing (`node --test`)](#step-4-automated-unit-testing-node---test)
-   - [Step 5: Code Quality / SAST (`trivy config` + SonarQube CLI)](#step-5-code-quality--sast-trivy-config--sonarqube-cli)
-   - [Step 6: Application Build (TypeScript Compile + React Bundle)](#step-6-application-build-typescript-compile--react-bundle)
-   - [Step 7: Container Build (Docker + BuildKit)](#step-7-container-build-docker--buildkit)
+   - [Step 5: Code Quality & SAST (`tsc --noEmit` + `Trivy Config` + `SonarQube`)](#step-5-code-quality--sast-tsc---noemit--trivy-config--sonarqube)
+   - [Step 6: Application Build (Isolated React & TypeScript Compile)](#step-6-application-build-isolated-react--typescript-compile)
+   - [Step 7: Container Build (Docker BuildKit)](#step-7-container-build-docker-buildkit)
    - [Step 8: Container Security Scan (Trivy Image Scan)](#step-8-container-security-scan-trivy-image-scan)
-   - [Step 9: AWS IAM & ECR Registry Authentication](#step-9-aws-iam--ecr-registry-authentication)
-   - [Step 10: Push Images to Amazon ECR & Verify](#step-10-push-images-to-amazon-ecr--verify)
-5. [Part D: Troubleshooting & Cleanup Checklist](#5-part-d-troubleshooting--cleanup-checklist)
+   - [Step 9: AWS IAM & Amazon ECR Login](#step-9-aws-iam--amazon-ecr-login)
+   - [Step 10: Push Images to Amazon ECR & Live Smoke Test on Ports 3000/3001](#step-10-push-images-to-amazon-ecr--live-smoke-test-on-ports-30003001)
+6. [Part D: Troubleshooting Matrix & Free Tier Cleanup](#6-part-d-troubleshooting-matrix--free-tier-cleanup)
 
 ---
 
-## 1. Pipeline Architecture & 10-Step Mapping
+## 1. Pipeline Architecture & 10-Step Production Mapping
 
 ```text
-Developer ──▶ Git push (develop/staging/feature/*) ──▶ GitHub ──▶ GitHub Actions (non-production-ci.yml)
-                                                                       │
-  ┌────────────────────────────────────────────────────────────────────┘
+Developer ──▶ Git Push (develop/staging/feature/*) ──▶ GitHub Actions (non-production-ci.yml)
+                                                               │
+  ┌────────────────────────────────────────────────────────────┘
   ▼
-[1. Dependency/SCA Scan] ──▶ [2. Unit Tests] ──▶ [3. Code Quality/SAST] ──▶ [4. Build Application]
-                                                                                     │
-  ┌──────────────────────────────────────────────────────────────────────────────────┘
+[1. Dependency & SCA] ──▶ [2. Unit Tests] ──▶ [3. Code Quality & SAST] ──▶ [4. Build Application]
+ • npm audit (runtime)     • node --test       • tsc --noEmit               • tsc -> dist/index.js
+ • Trivy FS (vuln+sec)     • 6 suites / 18     • node --check               • node --check
+ • OWASP Dependency-Check    tests             • Trivy Config SAST          • React isolated build
+                                               • SonarQube SAST
+                                                               │
+  ┌────────────────────────────────────────────────────────────┘
   ▼
-[5a. Docker BuildKit] ──▶ [5b. Trivy Image Scan] ──▶ [5c. AWS IAM Auth] ──▶ [5d. Push to Amazon ECR]
+[5a. Docker BuildKit] ──▶ [5b. Trivy Image Scan] ──▶ [5c. AWS IAM Auth] ──▶ [5d. Push to ECR]
                                                                                      │
                                                                                      ▼
-                                                                       [6. Consolidated Summary & Email]
+                                                                     [6. Consolidated UI & Email]
 ```
 
-### How Each Enterprise Step Maps to Boutique Microservices
-
-| Step | Standard Enterprise Tool | What It Does (1 Line) | Implementation in This Repo (`non-production-ci.yml`) |
+| Step | Enterprise Tool | Purpose | Configured in `non-production-ci.yml` |
 | :--- | :--- | :--- | :--- |
-| **1. Source Code** | Git + GitHub | Developer commits and pushes application code to GitHub. | Push to `develop`, `staging`, `non-prod`, `feature/*`, or `fix/*` (`branches-ignore: [main]`). |
-| **2. CI Trigger** | GitHub Actions | Automatically starts CI on push or Pull Request. | `on: push` (non-`main`), `pull_request` (`develop`/`staging`/`non-prod`), `workflow_dispatch`. |
-| **3. Dependency / SCA Scan** | OWASP Dependency-Check / Snyk / Trivy | Scans third-party dependencies for known CVEs and leaked secrets. | `npm audit --omit=dev` per service + `trivy fs --scanners vuln,secret`. |
-| **4. Unit Testing** | JUnit 5 / Node Test Runner | Executes automated unit tests to verify application logic. | `node --test services/*/tests/*.test.mjs` (**18 tests across 6 backend suites**). |
-| **5. Code Quality / SAST** | SonarQube + Trivy Config | Analyzes source, Dockerfiles, K8s YAML & Terraform for bugs/smells/misconfigs. | `trivy config` (always runs) + `SonarSource/sonarqube-scan-action@v7` (runs if `SONAR_TOKEN` + `SONAR_HOST_URL` are set). |
-| **6. Application Build** | Maven / Gradle / `tsc` + Vite/CRA | Compiles source code and produces runnable build artifacts. | `npm run build` (`tsc` → `dist/index.js`) for 5 TS services, `node --check` for `order-service`, `npm run build` (`build/index.html`) for React frontend. |
-| **7. Container Build** | Docker / BuildKit | Packages compiled code and runtime dependencies into OCI images. | `DOCKER_BUILDKIT=1 docker build` across all 7 services (`auth`, `gateway`, `orders`, `order-service`, `product-service`, `user-service`, `frontend`). |
-| **8. Container Security Scan** | Trivy | Scans container images for OS-package and library CVEs. | `aquasecurity/trivy-action` + [`.github/scripts/trivy-report.sh`](file:///c:/Users/U%20SIVA/Downloads/devops-ai-playbook-main/devops-ai-playbook-main/.github/scripts/trivy-report.sh) + `TRIVY_EXIT_CODE` gate. |
-| **9. Registry Authentication** | AWS IAM + AWS CLI | Authenticates CI runner/host securely with AWS ECR. | `aws-actions/configure-aws-credentials@v6` + `aws ecr get-login-password`. |
-| **10. Image Push** | Amazon ECR | Stores scanned images in AWS Elastic Container Registry. | Pushes `<ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/boutique-<service>:nonprod-<sha>` and `:nonprod-latest`. |
+| **1. Source Code** | Git + GitHub | Developer commits and pushes feature/staging code. | Branches other than `main` (`develop`, `staging`, `non-prod`, `feature/*`, `fix/*`). |
+| **2. CI Trigger** | GitHub Actions | Triggers pipeline automatically on push/PR. | `push` (`branches-ignore: [main]`), `pull_request` (`develop`/`staging`/`non-prod`), `workflow_dispatch`. |
+| **3. Dependency / SCA** | `npm audit` + Trivy FS + OWASP Dependency-Check | Detects vulnerable 3rd-party dependencies and leaked secrets. | Runtime `npm audit --omit=dev` + `trivy fs` + `Dependency-Check_Action` (when `NVD_API_KEY` is set). |
+| **4. Unit Testing** | Node Test Runner (`node --test`) | Runs isolated unit tests across all backend microservices. | 6 suites, 18 tests (`auth`, `gateway`, `order-service`, `orders`, `product-service`, `user-service`). |
+| **5. Code Quality / SAST** | `tsc` + Trivy Config + SonarQube | Checks types, syntax, Dockerfile/K8s/TF misconfigs, bugs & code smells. | `tsc --noEmit` + `node --check` + `trivy config` + `SonarSource/sonarqube-scan-action@v7`. |
+| **6. Application Build** | `tsc` + `react-scripts` | Compiles TypeScript services and builds React bundle. | Compiles 5 TS services + builds React in isolated `/tmp/frontend-build`. |
+| **7. Container Build** | Docker + BuildKit | Packages minimal hardened Alpine runtime images. | `DOCKER_BUILDKIT=1` across all 7 images (non-root `nodejs` `1001` & `nginx` `101`). |
+| **8. Container Scan** | Trivy | Scans built images for OS and library CVEs. | `aquasecurity/trivy-action` (`0` HIGH/CRITICAL) + `TRIVY_EXIT_CODE` gate. |
+| **9. Registry Auth** | AWS IAM + AWS CLI | Authenticates CI runner to Amazon ECR securely. | `aws-actions/configure-aws-credentials@v6` + `aws ecr get-login-password`. |
+| **10. Image Push** | Amazon ECR | Stores scanned `:nonprod-<sha>` & `:nonprod-latest` images. | Pushes to `boutique-<service>` repositories without modifying `main` GitOps manifests. |
 
 ---
 
-## 2. Part A: Ubuntu Server Prerequisites & Tool Installation (Pin-to-Pin)
+## 2. Lessons Learned: Previous Mistakes Fixed in This Repo
 
-Run these steps once on a fresh **Ubuntu 22.04 / 24.04 EC2 instance** (`ssh -i <key.pem> ubuntu@<EC2-PUBLIC-IP>`).
+Understanding **why** earlier runs failed prevents repeating these mistakes in real production teams:
 
-### Step A1: System Update & 4GB Swap Memory (Prevents Build OOM)
+1. **Bundled `npm` inside `node:20-alpine` caused 198 Trivy CVEs (`33` per backend image)**
+   - **Fix**: All 6 backend Dockerfiles now run `apk update && apk upgrade --no-cache`, install runtime packages with `npm install --omit=dev`, and delete `/usr/local/lib/node_modules/npm`, `corepack`, `yarn`, and `/root/.npm` in the same `RUN` layer.
+2. **Legacy `nginx:1.27-alpine` (`alpine 3.21.3`) caused 80 OS CVEs + `DS-0002` root user warning**
+   - **Fix**: [`frontend/Dockerfile`](file:///c:/Users/U%20SIVA/Downloads/devops-ai-playbook-main/devops-ai-playbook-main/projects/boutique-microservices/frontend/Dockerfile) uses `nginx:alpine-slim` with `apk upgrade --no-cache`, runs as non-root `USER nginx` (`101`) on port **`8080`** (matching [`nginx.conf`](file:///c:/Users/U%20SIVA/Downloads/devops-ai-playbook-main/devops-ai-playbook-main/projects/boutique-microservices/frontend/nginx.conf), [`docker-compose.yml`](file:///c:/Users/U%20SIVA/Downloads/devops-ai-playbook-main/devops-ai-playbook-main/projects/boutique-microservices/docker-compose.yml) `3000:8080`, and [`gitops/k8s/frontend/deployment.yml`](file:///c:/Users/U%20SIVA/Downloads/devops-ai-playbook-main/devops-ai-playbook-main/gitops/k8s/frontend/deployment.yml)).
+3. **Unused packages (`multer`, `sharp`) in `product-service` caused 13 extra CVEs**
+   - **Fix**: Removed unused `multer`, `@types/multer`, and `sharp` from [`product-service/package.json`](file:///c:/Users/U%20SIVA/Downloads/devops-ai-playbook-main/devops-ai-playbook-main/projects/boutique-microservices/backend/services/product-service/package.json).
+4. **Temporary `package-lock.json` left on disk caused false `trivy-fs` findings**
+   - **Fix**: `non-production-ci.yml` deletes temporary `package-lock.json` files right after `npm audit` and OWASP Dependency-Check, and moves build/test-only tools (`react-scripts`, `typescript`, `@testing-library/*`, `@types/*`) into `devDependencies` in [`frontend/package.json`](file:///c:/Users/U%20SIVA/Downloads/devops-ai-playbook-main/devops-ai-playbook-main/projects/boutique-microservices/frontend/package.json).
+5. **Monorepo workspace hoisting broke `Build Frontend React Bundle`**
+   - **Fix**: `projects/boutique-microservices/package.json` defines `"workspaces"` (`backend` uses `typescript@^5.2.2`, `frontend` needs `typescript@^4.9.5`). Isolating the frontend build in `/tmp/frontend-build` prevents workspace hoisting conflicts.
+6. **Kubernetes & Trivy Config SAST (`25` findings) + Deprecated Node 20 GitHub Actions (`11` warnings)**
+   - **Fix**: Added `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `/tmp` `emptyDir` mounts, and non-root contexts across `gitops/k8s/`, documented Free Tier lab exceptions in [`.trivyignore`](file:///c:/Users/U%20SIVA/Downloads/devops-ai-playbook-main/devops-ai-playbook-main/.trivyignore), and upgraded all GitHub Actions to Node 24 (`@v6`/`@v7`).
 
-On 1–2 GB RAM Free Tier EC2 instances, React Webpack compilation or running SonarQube will crash without swap space.
+---
+
+## 3. Part A: AWS EC2 Firewall, Port Binding & Ubuntu Tool Setup (Pin-to-Pin)
+
+### Step A1: EC2 Security Group & Port Binding Reference
+
+Before starting services on Ubuntu, configure your **AWS EC2 → Security Groups → Inbound rules** (restrict Source to **My IP** for security):
+
+| Port | Protocol | Container / Process Port | Service | Browser / Access URL |
+| :---: | :---: | :---: | :--- | :--- |
+| **22** | TCP | `22` | SSH | `ssh -i <key.pem> ubuntu@<EC2-PUBLIC-IP>` |
+| **9000** | TCP | `9000` (`0.0.0.0:9000->9000`) | **SonarQube Web UI** | `http://<EC2-PUBLIC-IP>:9000` |
+| **8888** | TCP | `8888` (`127.0.0.1` or `0.0.0.0`) | **OWASP HTML Report Server** *(temp)* | `http://<EC2-PUBLIC-IP>:8888/dependency-check-report.html` |
+| **3000** | TCP | `8080` (`0.0.0.0:3000->8080`) | **Boutique Frontend (Non-Root Nginx)** | `http://<EC2-PUBLIC-IP>:3000` |
+| **3001** | TCP | `3001` (`0.0.0.0:3001->3001`) | **API Gateway** | `http://<EC2-PUBLIC-IP>:3001/health` |
+| **3007** | TCP | `3000` (`0.0.0.0:3007->3000`) | **Grafana** *(local Compose)* | `http://<EC2-PUBLIC-IP>:3007` |
+| **9090** | TCP | `9090` (`0.0.0.0:9090->9090`) | **Prometheus** *(local Compose)* | `http://<EC2-PUBLIC-IP>:9090` |
+
+> **Best-Practice Alternative (Zero Extra Public Ports Needed)**:  
+> Keep only **Port 22** open in your EC2 Security Group and tunnel SonarQube + Frontend + OWASP UIs securely over SSH from your laptop:
+> ```bash
+> ssh -i <your-key.pem> -L 9000:localhost:9000 -L 8888:localhost:8888 -L 3000:localhost:3000 -L 3001:localhost:3001 ubuntu@<EC2-PUBLIC-IP>
+> ```
+> Then open `http://localhost:9000`, `http://localhost:8888`, and `http://localhost:3000` directly in your local browser!
+
+---
+
+### Step A2: Ubuntu OS Update, 4GB Swap & Socket Inspection Tools
 
 ```bash
-# 1. Update apt package index
+# 1. Update apt repositories and install core utilities
 sudo apt-get update && sudo apt-get upgrade -y
+sudo apt-get install -y git curl wget unzip jq ca-certificates gnupg apt-transport-https net-tools iproute2
 
-# 2. Allocate 4GB swap file
+# 2. Create 4GB Swap Space (prevents OOM crash during React Webpack / SonarQube / Docker builds)
 sudo fallocate -l 4G /swapfile
 sudo chmod 600 /swapfile
 sudo mkswap /swapfile
 sudo swapon /swapfile
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 
-# 3. Verify swap is active (must show 4.0Gi Swap)
+# 3. Verify Swap & RAM
 free -h
+
+# 4. Check Ubuntu UFW firewall status (by default inactive on AWS EC2; Security Group controls traffic)
+sudo ufw status
+# If UFW is active and you want to allow ports 9000, 3000, 3001:
+# sudo ufw allow 22,9000,3000,3001/tcp
 ```
 
 ---
 
-### Step A2: Install & Configure Git + GitHub Login
+### Step A3: Install Git & Configure GitHub Login (PAT Token)
 
 ```bash
-# 1. Install Git
-sudo apt-get install -y git curl unzip jq ca-certificates gnupg
-
-# 2. Set your Git author identity
+# 1. Configure Git author identity
 git config --global user.name "siva"
 git config --global user.email "sivaprasad911380@gmail.com"
 git config --global init.defaultBranch main
 
-# 3. Enable credential caching so GitHub PAT login is saved after first push
+# 2. Save HTTPS credentials so you don't re-enter token on every push
 git config --global credential.helper store
 
-# 4. Verify Git config
+# 3. Verify
 git config --list
 ```
 
-> **How to generate a GitHub Personal Access Token (PAT) for Git login**:
-> 1. Open GitHub → **Profile Icon (top-right) → Settings → Developer settings → Personal access tokens → Tokens (classic)**.
-> 2. Click **Generate new token (classic)**.
-> 3. Name: `ubuntu-ec2-ci`, Expiration: `90 days`, Scopes: check **`repo`** and **`workflow`** *(important: `workflow` scope is required to push files inside `.github/workflows/`)*.
-> 4. Copy the `ghp_...` token immediately. When `git push` asks for a password on Ubuntu, paste this token as the password.
+**How to create your GitHub Personal Access Token (PAT):**
+1. GitHub → **Profile (top-right) → Settings → Developer settings → Personal access tokens → Tokens (classic)**.
+2. Click **Generate new token (classic)**.
+3. Name: `ubuntu-devops-server`, Expiration: `90 days`.
+4. Check scopes: **`repo`** AND **`workflow`** *(without `workflow`, GitHub rejects pushes to `.github/workflows/*.yml`)*.
+5. Copy the `ghp_...` token and paste it when `git push` prompts for **Password**.
 
 ---
 
-### Step A3: Install Node.js 20 LTS & npm
+### Step A4: Install Node.js 20 LTS & npm
 
 ```bash
-# 1. Add NodeSource Node.js 20.x repository
 curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-
-# 2. Install Node.js 20 and npm
 sudo apt-get install -y nodejs
 
-# 3. Verify versions (must be v20.x.x)
+# Verify (must print v20.x.x and 10.x.x)
 node -v
 npm -v
 ```
 
 ---
 
-### Step A4: Install Docker Engine, BuildKit & Docker Compose
+### Step A5: Install Docker Engine, BuildKit & Compose v2
 
 ```bash
-# 1. Add Docker's official GPG key and repository
+# 1. Add Docker GPG key and official apt repo
 sudo install -m 0755 -d /etc/apt/keyrings
 curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
 sudo chmod a+r /etc/apt/keyrings/docker.gpg
@@ -150,17 +195,16 @@ echo \
   $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | \
   sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
 
-# 2. Install Docker Engine, CLI, Buildx (BuildKit), and Compose plugin
+# 2. Install Docker + Buildx (BuildKit) + Compose plugin
 sudo apt-get update
 sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 
-# 3. Allow current user to run docker without sudo (skip if already root)
+# 3. Add current user to docker group so sudo is not needed
 sudo usermod -aG docker "$USER"
 newgrp docker
 
-# 4. Enable Docker on boot & verify
-sudo systemctl enable docker
-sudo systemctl start docker
+# 4. Enable & verify
+sudo systemctl enable --now docker
 docker --version
 docker buildx version
 docker compose version
@@ -168,217 +212,252 @@ docker compose version
 
 ---
 
-### Step A5: Install Trivy CLI & jq
+### Step A6: Install Trivy CLI & jq
 
 ```bash
-# 1. Add Aqua Security Trivy apt repository
-sudo apt-get install -y wget apt-transport-https gnupg
 wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | gpg --dearmor | sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
 echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" | sudo tee /etc/apt/sources.list.d/trivy.list
-
-# 2. Install Trivy
 sudo apt-get update && sudo apt-get install -y trivy
 
-# 3. Verify Trivy & jq
+# Verify
 trivy --version
-jq --version
 ```
 
 ---
 
-### Step A6: Install & Configure AWS CLI v2
+### Step A7: Install OWASP Dependency-Check CLI & NVD API Key
+
+OWASP Dependency-Check requires **Java 17+** and a free **NVD API Key** (without `NVD_API_KEY`, NVD throttles or returns HTTP `403`).
+
+#### 1. Request Your Free NVD API Key (2 Minutes)
+1. Open `https://nvd.nist.gov/developers/request-an-api-key`.
+2. Enter Organization (`DevOps-Lab`) and Email (`sivaprasad911380@gmail.com`).
+3. Click the activation link in your email to receive your UUID API key (e.g. `a1b2c3d4-...`).
+
+#### 2. Install Java 17 & OWASP Dependency-Check on Ubuntu
+```bash
+# 1. Install Java 17 headless runtime
+sudo apt-get update && sudo apt-get install -y openjdk-17-jre-headless
+java -version
+
+# 2. Fetch latest OWASP Dependency-Check release tag and download
+DC_VERSION=$(curl -s https://api.github.com/repos/jeremylong/DependencyCheck/releases/latest | jq -r .tag_name | sed 's/^v//')
+echo "Installing OWASP Dependency-Check v${DC_VERSION}..."
+wget -q "https://github.com/jeremylong/DependencyCheck/releases/download/v${DC_VERSION}/dependency-check-${DC_VERSION}-release.zip" -O /tmp/dc.zip
+
+# 3. Extract to /opt and create global command symlink
+sudo rm -rf /opt/dependency-check
+sudo unzip -q /tmp/dc.zip -d /opt/
+sudo ln -sf /opt/dependency-check/bin/dependency-check.sh /usr/local/bin/dependency-check
+rm -f /tmp/dc.zip
+
+# 4. Verify CLI works
+dependency-check --version
+```
+
+---
+
+### Step A8: Install & Configure SonarQube Server on Port 9000 + Initial Login
+
+> **Hardware Note**: SonarQube Community Edition needs **~1.5–2 GB RAM**. Make sure your **4GB Swap (Step A2)** is active if running on a 2 GB EC2 instance (`t3.small` / `t3.medium` / `m7i-flex.large`).
+
+#### 1. Set Kernel `vm.max_map_count` & Start SonarQube Container
+```bash
+# 1. Required by Elasticsearch inside SonarQube
+sudo sysctl -w vm.max_map_count=262144
+echo "vm.max_map_count=262144" | sudo tee -a /etc/sysctl.conf
+
+# 2. Persist SonarQube data in Docker volumes & bind port 9000 to all interfaces (0.0.0.0)
+docker volume create sonarqube_data
+docker volume create sonarqube_logs
+docker volume create sonarqube_extensions
+
+docker run -d --name sonarqube \
+  --restart unless-stopped \
+  -p 0.0.0.0:9000:9000 \
+  -e SONAR_ES_BOOTSTRAP_CHECKS_DISABLE=true \
+  -v sonarqube_data:/opt/sonarqube/data \
+  -v sonarqube_logs:/opt/sonarqube/logs \
+  -v sonarqube_extensions:/opt/sonarqube/extensions \
+  sonarqube:lts-community
+
+# 3. Watch logs until "SonarQube is operational" appears (~60-90 seconds)
+docker logs -f sonarqube
+```
+
+#### 2. Verify Port `9000` Binding & Health Status
+```bash
+# Confirm port 9000 is listening on 0.0.0.0:9000
+sudo ss -tulpn | grep 9000
+
+# Confirm SonarQube API reports status: UP
+curl -s http://127.0.0.1:9000/api/system/status
+# Expected: {"id":"...","version":"...","status":"UP"}
+```
+
+#### 3. Initial Browser Login, Password Reset & Token Creation
+1. Open **`http://<EC2-PUBLIC-IP>:9000`** *(or `http://localhost:9000` if using SSH tunnel)*.
+2. **Initial Default Login Credentials**:
+   - **Username**: `admin`
+   - **Password**: `admin`
+3. On first sign-in, SonarQube forces a password change:
+   - **Old Password**: `admin`
+   - **New Password**: Set a strong password (save it in your password manager).
+4. **Create Project**:
+   - Click **Projects → Create Project → Manually**.
+   - **Project display name**: `boutique-microservices`
+   - **Project key**: `boutique-microservices`
+   - Click **Next → Use the global setting → Create project**.
+5. **Generate `SONAR_TOKEN`**:
+   - Click **User Avatar (top-right) → My Account → Security**.
+   - **Name**: `devops-ci-token`
+   - **Type**: `Global Analysis Token` (or `Project Analysis Token` for `boutique-microservices`)
+   - **Expires in**: `90 days` → Click **Generate**.
+   - Copy the `squ_...` token immediately (shown only once).
+
+> **GitHub Actions Cloud Access Note**: If you want GitHub Actions (`ubuntu-latest`) to push scans to your EC2 SonarQube, port `9000` must be reachable from GitHub (`http://<EC2-PUBLIC-IP>:9000`). Alternatively, sign in to **`https://sonarcloud.io`** with GitHub for free public-repo scanning without opening EC2 port `9000`.
+
+---
+
+### Step A9: Install & Authenticate AWS CLI v2
 
 ```bash
-# 1. Download and install AWS CLI v2
 curl -s "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "/tmp/awscliv2.zip"
 unzip -q /tmp/awscliv2.zip -d /tmp
 sudo /tmp/aws/install --update
 rm -rf /tmp/aws /tmp/awscliv2.zip
 
-# 2. Configure AWS credentials
 aws configure
-# Enter when prompted:
-#   AWS Access Key ID     : <YOUR_AWS_ACCESS_KEY_ID>
-#   AWS Secret Access Key : <YOUR_AWS_SECRET_ACCESS_KEY>
-#   Default region name   : us-east-1
-#   Default output format : json
+# AWS Access Key ID     : <YOUR_KEY>
+# AWS Secret Access Key : <YOUR_SECRET>
+# Default region name   : us-east-1
+# Default output format : json
 
-# 3. Verify IAM identity (must return your Account ID and User ARN)
+# Verify IAM identity
 aws sts get-caller-identity
 ```
 
 ---
 
-### Step A7: (Optional) Install SonarQube Server on Ubuntu + Initial Login & Token Setup
+## 4. Part B: GitHub Secrets, Git Flow & Checking Every Tool's Logs
 
-`non-production-ci.yml` already runs **Trivy Config/IaC SAST** without any external server. If you also want **SonarQube Code Quality / SAST** dashboards:
+### Step B1: GitHub Repository Secrets & Variables
 
-> **Option 1 (Easiest for Free Tier — Zero RAM on EC2)**: Use **SonarCloud** (`https://sonarcloud.io`), log in with GitHub, import `siva603/devops-prd-project`, and copy your `SONAR_TOKEN` + `SONAR_HOST_URL=https://sonarcloud.io`.  
-> **Option 2 (Self-hosted SonarQube on Ubuntu EC2)**: Requires at least `t3.medium` / `m7i-flex.large` (4+ GB RAM + swap) and inbound port `9000` allowed in your EC2 Security Group.
+Navigate to **GitHub (`siva603/devops-prd-project`) → Settings → Secrets and variables → Actions**:
 
-#### 1. Start SonarQube Community Edition on Ubuntu
-```bash
-# Required kernel setting for Elasticsearch inside SonarQube
-sudo sysctl -w vm.max_map_count=262144
-echo "vm.max_map_count=262144" | sudo tee -a /etc/sysctl.conf
+#### Secrets Tab
 
-# Run SonarQube container (takes ~60-90 seconds to boot)
-docker run -d --name sonarqube \
-  -p 9000:9000 \
-  -e SONAR_ES_BOOTSTRAP_CHECKS_DISABLE=true \
-  sonarqube:lts-community
+| Secret Name | Required? | Value |
+| :--- | :--- | :--- |
+| `AWS_ACCESS_KEY_ID` | Required for ECR | IAM Access Key with ECR permissions |
+| `AWS_SECRET_ACCESS_KEY` | Required for ECR | IAM Secret Key |
+| `AWS_REGION` | Required for ECR | `us-east-1` |
+| `AWS_ACCOUNT_ID` | Required for ECR | `011951224967` |
+| `SMTP_HOST` | Email Report | `smtp.gmail.com` |
+| `SMTP_PORT` | Email Report | `465` |
+| `SMTP_USERNAME` | Email Report | Your Gmail address |
+| `SMTP_PASSWORD` | Email Report | 16-char Gmail App Password |
+| `MAIL_TO` | Email Report | Recipient email(s) |
+| `MAIL_FROM` | Email Report | Sender address |
+| `NVD_API_KEY` | Enables OWASP Job | Free NVD API key from Step A7 |
+| `SONAR_TOKEN` | Enables SonarQube | `squ_...` token from Step A8 (or SonarCloud) |
 
-# Watch startup logs until you see "SonarQube is operational"
-docker logs -f sonarqube
-```
+#### Variables Tab
 
-#### 2. Initial Login & Default Password
-1. Open `http://<EC2-PUBLIC-IP>:9000` in your browser.
-2. **Initial Default Credentials**:
-   - **Username**: `admin`
-   - **Password**: `admin`
-3. SonarQube immediately forces you to **update the password** on first login. Enter `admin` as Old Password, set a strong new password, and save.
-
-#### 3. Create Project & Generate `SONAR_TOKEN`
-1. Click **Projects → Create Project → Manually**.
-2. **Project display name**: `boutique-microservices`, **Project key**: `boutique-microservices` → click **Set Up**.
-3. Choose **With GitHub Actions** (or **Locally**).
-4. Generate a token:
-   - Click **My Account (top-right avatar) → Security → Generate Tokens**.
-   - Name: `github-actions-ci`, Type: **Global Analysis Token** (or Project Analysis Token), Expires in: `90 days` → **Generate**.
-   - Copy the `squ_...` token immediately (shown only once).
-
-> **Note**: GitHub Actions (cloud runners) can only reach a self-hosted SonarQube server if `http://<EC2-PUBLIC-IP>:9000` is publicly reachable on port `9000`. Otherwise, use **SonarCloud** (`https://sonarcloud.io`) for GitHub Actions and local Docker SonarQube for Ubuntu-only testing.
+| Variable Name | Value | Purpose |
+| :--- | :--- | :--- |
+| `TRIVY_EXIT_CODE` | `0` *(or `1`)* | Set to `1` to block ECR push if any HIGH/CRITICAL CVE is found |
+| `SONAR_HOST_URL` | `http://<EC2-PUBLIC-IP>:9000` or `https://sonarcloud.io` | Enables SonarQube scan in Job 3 |
+| `SONAR_PROJECT_KEY` | `boutique-microservices` | Project key created in Step A8 |
 
 ---
 
-## 3. Part B: GitHub Actions Setup, Triggering & Checking Every Tool's Logs
+### Step B2: Real IT Team Git Flow (Push, Branch, PR & Trigger)
 
-### Step B1: Required & Optional GitHub Secrets / Variables
-
-Go to **GitHub Repo (`siva603/devops-prd-project`) → Settings → Secrets and variables → Actions**:
-
-#### Repository Secrets (**Secrets** tab)
-
-| Secret Name | Required? | Value / Purpose |
-| :--- | :--- | :--- |
-| `AWS_ACCESS_KEY_ID` | Required for ECR push | IAM user Access Key with ECR push permissions |
-| `AWS_SECRET_ACCESS_KEY` | Required for ECR push | IAM user Secret Key |
-| `AWS_REGION` | Required for ECR push | `us-east-1` |
-| `AWS_ACCOUNT_ID` | Required for ECR push | `011951224967` |
-| `SMTP_HOST` | Optional (Email) | `smtp.gmail.com` |
-| `SMTP_PORT` | Optional (Email) | `465` |
-| `SMTP_USERNAME` | Optional (Email) | Your Gmail address |
-| `SMTP_PASSWORD` | Optional (Email) | 16-character Gmail App Password |
-| `MAIL_TO` | Optional (Email) | Recipient email(s) |
-| `MAIL_FROM` | Optional (Email) | Sender email |
-| `SONAR_TOKEN` | Optional (SonarQube) | Token from SonarCloud or SonarQube (`squ_...`) |
-| `NVD_API_KEY` | Optional (OWASP) | Free API key from `nvd.nist.gov` to enable OWASP Dependency-Check |
-
-#### Repository Variables (**Variables** tab)
-
-| Variable Name | Default | Purpose |
-| :--- | :--- | :--- |
-| `TRIVY_EXIT_CODE` | `0` | `0` = report only; set `1` to block ECR push if HIGH/CRITICAL CVEs exist |
-| `SONAR_HOST_URL` | *(unset)* | `https://sonarcloud.io` or `http://<EC2-PUBLIC-IP>:9000` (enables SonarQube job step) |
-| `SONAR_PROJECT_KEY` | Repo name | e.g. `boutique-microservices` |
-
----
-
-### Step B2: Push `non-production-ci.yml` & Trigger the Pipeline via Git
-
-GitHub Actions only discovers a new workflow file once it exists on the default branch (`main`) or the branch you push to:
+In real IT DevOps teams, developers **never** push experimental code straight to `main`:
 
 ```bash
-cd ~/devops-prd-project   # (or your local Windows project folder)
+cd ~/devops-prd-project
 
-# 1. Stage and push non-production-ci.yml to main first
-git add .github/workflows/non-production-ci.yml non-production-ci-server-steps.md
-git commit -m "ci: add non-production CI workflow and server guide"
+# 1. Ensure workflow & guide updates are on main first (so GitHub registers them)
+git add .github/ .trivyignore gitops/ projects/boutique-microservices/ non-production-ci-server-steps.md
+git commit -m "ci: finalize non-production CI pipeline and hardened manifests"
 git push origin main
-# Note: pushing to 'main' runs ci.yml, NOT non-production-ci.yml (because main is in branches-ignore)
 
-# 2. Create and push a non-production branch to TRIGGER non-production-ci.yml
-git checkout -b develop
+# 2. Switch to (or create) the non-production integration branch 'develop'
+git checkout -b develop || git checkout develop
+git merge main
 git push -u origin develop
-```
+# Pushing to 'develop' automatically triggers Non-Production CI Pipeline!
 
-Any future commit pushed to `develop`, `staging`, `non-prod`, `feature/*`, or `fix/*` will automatically trigger **Non-Production CI Pipeline**:
-
-```bash
-# Example daily developer workflow on a feature branch:
-git checkout -b feature/test-ci develop
-# ... make a code change ...
+# 3. Daily Feature Branch Workflow (Developers create feature/* from develop)
+git checkout -b feature/my-change develop
+# ... edit code ...
 git add .
-git commit -m "feat: test non-production CI pipeline"
-git push -u origin feature/test-ci
+git commit -m "feat: sample non-prod change"
+git push -u origin feature/my-change
+# Pushing feature/* triggers Non-Production CI Pipeline!
 ```
+
+1. Open Pull Request **`feature/my-change → develop`** on GitHub → wait for all 6 CI checks (`✅`) to pass before merging.
+2. When ready for production release, open Pull Request **`develop → main`** → triggers `ci.yml` validation, and merging to `main` pushes production commit-SHA tags and updates `gitops/k8s/` for ArgoCD!
 
 ---
 
-### Step B3: Trigger Manually from GitHub UI (`workflow_dispatch`)
+### Step B3: Manual Trigger (`workflow_dispatch`)
 
 1. Open **GitHub → Actions → Non-Production CI Pipeline**.
-2. Click **Run workflow** (top-right dropdown).
-3. Select branch (e.g. `develop` or `main`).
-4. Leave **Push scanned non-production images to Amazon ECR** checked (`true`) or uncheck (`false`) for a dry-run scan only.
-5. Click **Run workflow**.
+2. Click **Run workflow** → pick branch (`develop` or `main`).
+3. Keep **Push scanned non-production images to Amazon ECR** checked (`true`) → click **Run workflow**.
 
 ---
 
-### Step B4: How to Check Logs, Summaries & Artifacts for Each Tool in GitHub
+### Step B4: How to Inspect Web UI Tables, Logs, Artifacts & Email
 
-Open **GitHub → Actions → Non-Production CI Pipeline → click the latest workflow run**:
-
-| Where to Look in GitHub UI | Tool | What to Check & Verify |
-| :--- | :--- | :--- |
-| **Run Overview → Summary** (scroll down main run page) | All Tools Combined | Single-page markdown report containing npm audit tables, Trivy FS count, unit test pass/fail output, Trivy SAST misconfig count, SonarQube status, app build summary, and per-image Trivy counts. |
-| **Job: `1. Dependency & SCA Scan`** | `npm audit` + Trivy FS | • Expand **Run npm Dependency Audit (SCA)** to check production npm vulnerabilities per service.<br>• Expand **Run Trivy SCA & Secret Scan** + **Summarize Trivy SCA Findings** to verify `Total findings: 0` (vulnerabilities & leaked secrets). |
-| **Job: `2. Unit Tests`** | `node --test` | • Expand **Run Microservices Unit Tests** to verify `# tests 18`, `# pass 18`, `# fail 0` across all 6 backend suites (`auth`, `gateway`, `order-service`, `orders`, `product-service`, `user-service`). |
-| **Job: `3. Code Quality & SAST`** | Trivy Config + SonarQube | • Expand **Summarize SAST Config Findings** to check Dockerfile / K8s YAML / Terraform misconfiguration count.<br>• If `SONAR_TOKEN` + `SONAR_HOST_URL` are set, expand **Run SonarQube SAST Scan** and click the SonarQube task URL to inspect Bugs, Vulnerabilities, Code Smells, and Quality Gate status in the SonarQube UI. |
-| **Job: `4. Build Application`** | `tsc` + `react-scripts` | • Expand **Compile Backend Services** to confirm `dist/index.js` built cleanly for all 5 TS services and `node --check src/server.js` passed.<br>• Expand **Build Frontend React Bundle** to verify `build/index.html` compiled cleanly. |
-| **Job: `5. Container Build, Scan & Push` (7 matrix tabs)** | BuildKit + Trivy + AWS ECR | • Expand **Build Docker Image (BuildKit)** for build layers.<br>• Expand **Show Trivy Findings in Log & Summary** → verify `Total findings: 0`.<br>• Expand **Trivy Security Gate** → check `Fixable HIGH/CRITICAL findings: 0`.<br>• Expand **Tag and Push Non-Prod Image to Amazon ECR** → verify `:nonprod-<sha>` and `:nonprod-latest` pushed to ECR. |
-| **Job: `6. Pipeline Summary & Email Report`** | `trivy-report.sh` | • Expand **Build Summary and Send E-mail** to confirm email delivery (`E-mail sent to ...`). |
-| **Run Overview → Artifacts (bottom of page)** | JSON Reports | • Download `trivy-fs`, `trivy-sast-config`, and `trivy-image-*` ZIPs to inspect raw JSON reports locally. |
+1. **Executive Dashboard (`6. Pipeline Summary & Email Report`)**:
+   - Shows all 5 stage results (`✅ PASS` / `❌ FAIL`), full Security Scan Breakdown table (`trivy-fs`, `trivy-sast-config`, 7 images), and explicit email status (`✅ Email report sent successfully to ***`).
+2. **Job 1 (`1. Dependency & SCA Scan`)**:
+   - View runtime `npm audit` table (`0` findings across all 7 services), collapsible `devDependencies` audit, Trivy FS count, and OWASP vulnerable dependency count.
+3. **Job 2 (`2. Unit Tests`)**:
+   - View `6 suites, 18 tests, 18 passed, 0 failed` table + collapsible TAP log.
+4. **Job 3 (`3. Code Quality & SAST`)**:
+   - View `tsc --noEmit` / `node --check` table, Trivy Config SAST table (`0` HIGH/CRITICAL), and SonarQube dashboard link (Bugs, Vulnerabilities, Security Hotspots, Code Smells, Quality Gate).
+5. **Job 4 (`4. Build Application`)**:
+   - View compiled backend `dist/index.js` and isolated `/tmp/frontend-build/build/index.html` status table.
+6. **Job 5 (`5. Container Build, Scan & Push`)**:
+   - View BuildKit build logs, Trivy scan results (`0` findings), security gate check, and pushed ECR tags (`boutique-<service>:nonprod-<sha>` & `:nonprod-latest`) + image digest.
+7. **Downloadable Artifacts (Bottom of Run Page)**:
+   - `trivy-fs`, `trivy-sast-config`, `trivy-image-*` (7 JSONs), `nonprod-npm-audit`, and `owasp-dependency-check` (HTML + JSON report).
 
 ---
 
-## 4. Part C: Running Every CI Step Manually on Ubuntu Server
+## 5. Part C: Live Ubuntu Execution — All 10 CI Steps + Smoke Test
 
-Follow these exact commands on your Ubuntu EC2 server to test every stage locally before or alongside GitHub Actions.
+Run these commands directly on your Ubuntu server to execute and verify the entire 10-step CI pipeline live.
 
-### Steps 1–2: Clone Repository & Switch to Non-Production Branch
+### Steps 1–2: Pull Branch & Verify Commit
 
 ```bash
 cd ~
-# Clone if not already cloned on this Ubuntu server:
-git clone https://github.com/siva603/devops-prd-project.git
+git clone https://github.com/siva603/devops-prd-project.git 2>/dev/null || true
 cd ~/devops-prd-project
 
-# Fetch all branches and switch to develop (or create it from main)
 git fetch origin
 git checkout develop || git checkout -b develop
 git pull origin develop
+git log -n 3 --oneline
 ```
 
 ---
 
-### Step 3: Dependency / SCA Scan (`npm audit` + `trivy fs`)
+### Step 3: Dependency & SCA Scan (`npm audit` + `Trivy FS` + `OWASP Dependency-Check`)
 
 ```bash
 cd ~/devops-prd-project
 
-# 1. Trivy Filesystem SCA (Vulnerabilities + Secrets)
-trivy fs --scanners vuln,secret --severity CRITICAL,HIGH --ignore-unfixed \
-  --format json --output /tmp/trivy-fs.json projects/boutique-microservices
-
-# Print readable Trivy FS report
-bash .github/scripts/trivy-report.sh detail /tmp/trivy-fs.json
-echo "Total Trivy FS findings: $(bash .github/scripts/trivy-report.sh count /tmp/trivy-fs.json)"
-
-# 2. npm Production Dependency Audit across all 7 services
+# 3A. Runtime npm audit (cleans temporary lockfiles immediately!)
 for DIR in projects/boutique-microservices/backend/services/* projects/boutique-microservices/frontend; do
-  echo "=== npm audit: $(basename "$DIR") ==="
+  echo "=== Runtime npm audit: $(basename "$DIR") ==="
   (
     cd "$DIR"
     npm install --package-lock-only --ignore-scripts --omit=dev --no-audit --legacy-peer-deps >/dev/null 2>&1 || true
@@ -386,9 +465,42 @@ for DIR in projects/boutique-microservices/backend/services/* projects/boutique-
     rm -f package-lock.json
   )
 done
+
+# 3B. Trivy Filesystem SCA & Secret Scan
+trivy fs --scanners vuln,secret --severity CRITICAL,HIGH --ignore-unfixed \
+  --format json --output /tmp/trivy-fs.json projects/boutique-microservices
+bash .github/scripts/trivy-report.sh detail /tmp/trivy-fs.json
+echo "Total Trivy FS findings: $(bash .github/scripts/trivy-report.sh count /tmp/trivy-fs.json)"
+
+# 3C. OWASP Dependency-Check (generates temp lockfiles for full tree scan, then cleans up)
+for DIR in projects/boutique-microservices/backend/services/* projects/boutique-microservices/frontend; do
+  (cd "$DIR" && npm install --package-lock-only --ignore-scripts --omit=dev --no-audit --legacy-peer-deps >/dev/null 2>&1 || true)
+done
+
+mkdir -p /tmp/owasp-reports
+dependency-check \
+  --project "boutique-microservices" \
+  --scan projects/boutique-microservices \
+  --nvdApiKey "<YOUR_NVD_API_KEY>" \
+  --enableRetired \
+  --format HTML --format JSON \
+  --out /tmp/owasp-reports
+
+# Remove temporary lockfiles so git working tree stays clean
+find projects/boutique-microservices -maxdepth 4 -name "package-lock.json" -delete
+
+# Inspect OWASP JSON findings count via jq
+jq '[.dependencies[]? | select((.vulnerabilities | length) > 0)] | length' /tmp/owasp-reports/dependency-check-report.json
 ```
 
-* **What to check**: `Total Trivy FS findings: 0` and no critical/high runtime npm vulnerabilities.
+**How to view the OWASP HTML Report in your browser from Ubuntu:**
+```bash
+# Bind temporary read-only report server on port 8888
+cd /tmp/owasp-reports && python3 -m http.server 8888 --bind 0.0.0.0 &
+# Open http://<EC2-PUBLIC-IP>:8888/dependency-check-report.html (or via SSH tunnel http://localhost:8888/dependency-check-report.html)
+# Stop server when done:
+pkill -f "http.server 8888"
+```
 
 ---
 
@@ -397,32 +509,28 @@ done
 ```bash
 cd ~/devops-prd-project/projects/boutique-microservices/backend
 node --test services/*/tests/*.test.mjs
-```
-
-* **Expected Output**:
-```text
-# tests 18
-# suites 6
-# pass 18
-# fail 0
+# Expected: # tests 18, # suites 6, # pass 18, # fail 0
 ```
 
 ---
 
-### Step 5: Code Quality / SAST (`trivy config` + SonarQube CLI)
+### Step 5: Code Quality & SAST (`tsc --noEmit` + `Trivy Config` + `SonarQube`)
 
 ```bash
 cd ~/devops-prd-project
 
-# 1. Trivy IaC / Dockerfile / Kubernetes Misconfiguration SAST scan
+# 5A. TypeScript & JS static type/syntax verification
+for SVC in auth gateway orders product-service user-service; do
+  echo "=== tsc --noEmit: $SVC ==="
+  (cd "projects/boutique-microservices/backend/services/$SVC" && npm install --no-audit >/dev/null && npx tsc --noEmit)
+done
+(cd projects/boutique-microservices/backend/services/order-service && node --check src/server.js)
+
+# 5B. Trivy IaC / Config SAST (reads .trivyignore automatically)
 trivy config --severity CRITICAL,HIGH .
+# Expected: 0 HIGH/CRITICAL misconfigurations
 
-# Save JSON & inspect summary
-trivy config --severity CRITICAL,HIGH --format json --output /tmp/trivy-sast-config.json .
-jq -r '.Results[]? | .Target as $t | .Misconfigurations[]? | "[\(.Severity)] \(.ID) \(.Title) | \($t)"' /tmp/trivy-sast-config.json
-
-# 2. (Optional) Run SonarQube SAST against local/remote SonarQube server
-# Replace SONAR_HOST_URL and SONAR_TOKEN with values from Step A7:
+# 5C. Run SonarQube Scanner against local SonarQube (http://127.0.0.1:9000)
 docker run --rm \
   --network host \
   -e SONAR_HOST_URL="http://127.0.0.1:9000" \
@@ -433,60 +541,56 @@ docker run --rm \
   -Dsonar.sources=projects/boutique-microservices
 ```
 
-* **How to check SonarQube results**: Open `http://<EC2-PUBLIC-IP>:9000/dashboard?id=boutique-microservices` → inspect **Quality Gate (Passed/Failed)**, **Bugs**, **Vulnerabilities**, **Security Hotspots**, **Code Smells**, and **Duplications**.
+* **Verify in SonarQube UI**: Open `http://<EC2-PUBLIC-IP>:9000/dashboard?id=boutique-microservices` → check **Quality Gate (Passed)**, **Bugs**, **Vulnerabilities**, **Security Hotspots**, and **Code Smells**.
 
 ---
 
-### Step 6: Application Build (TypeScript Compile + React Bundle)
+### Step 6: Application Build (Isolated React & TypeScript Compile)
 
 ```bash
 cd ~/devops-prd-project
 
-# 1. Compile all 5 TypeScript backend microservices
+# 6A. Compile 5 TypeScript backend services -> dist/index.js
 for SVC in auth gateway orders product-service user-service; do
-  echo "=== Building backend/$SVC ==="
   (cd "projects/boutique-microservices/backend/services/$SVC" && npm install --no-audit && npm run build)
   ls -lh "projects/boutique-microservices/backend/services/$SVC/dist/index.js"
 done
-
-# 2. Validate order-service JavaScript syntax
 (cd projects/boutique-microservices/backend/services/order-service && npm install --omit=dev --no-audit && node --check src/server.js)
 
-# 3. Build React frontend production bundle (isolated from parent workspaces)
+# 6B. Build React frontend in isolated /tmp/frontend-build (avoids workspace hoisting conflicts)
+rm -rf /tmp/frontend-build
+cp -r projects/boutique-microservices/frontend /tmp/frontend-build
 (
-  rm -rf /tmp/frontend-build
-  cp -r projects/boutique-microservices/frontend /tmp/frontend-build
   cd /tmp/frontend-build
   CI=false GENERATE_SOURCEMAP=false DISABLE_ESLINT_PLUGIN=true TSC_COMPILE_ON_ERROR=true \
   NODE_OPTIONS="--max-old-space-size=2048" \
   npm install --legacy-peer-deps --no-audit
   npm run build
-  ls -lh build/index.html
+  ls -lh build/index.html build/static/js/main.*.js
 )
 ```
 
-* **What to check**: `dist/index.js` exists in all 5 TypeScript services and `build/index.html` exists in `frontend/build/`.
-
 ---
 
-### Step 7: Container Build (Docker + BuildKit)
+### Step 7: Container Build (Docker BuildKit)
 
 ```bash
 cd ~/devops-prd-project
 TAG="nonprod-$(git rev-parse --short HEAD)"
 
-# Build all 6 backend images with BuildKit
 for SVC in auth gateway orders order-service product-service user-service; do
-  echo "=== Docker BuildKit: $SVC:$TAG ==="
+  echo "=== Building $SVC:$TAG ==="
   DOCKER_BUILDKIT=1 docker build -t "$SVC:$TAG" "projects/boutique-microservices/backend/services/$SVC"
 done
 
-# Build frontend image with BuildKit
-echo "=== Docker BuildKit: frontend:$TAG ==="
+echo "=== Building frontend:$TAG ==="
 DOCKER_BUILDKIT=1 docker build -t "frontend:$TAG" "projects/boutique-microservices/frontend"
 
-# Verify all 7 images exist locally
-docker images | grep "$TAG"
+# Verify non-root user & removed npm in built images
+docker run --rm "auth:$TAG" id
+# Expected: uid=1001(nodejs) gid=1001(nodejs)
+docker run --rm "frontend:$TAG" id
+# Expected: uid=101(nginx) gid=101(nginx)
 ```
 
 ---
@@ -498,34 +602,28 @@ cd ~/devops-prd-project
 TAG="nonprod-$(git rev-parse --short HEAD)"
 
 for SVC in auth gateway orders order-service product-service user-service frontend; do
-  echo "=== Trivy Image Scan: $SVC:$TAG ==="
+  echo "=== Scanning $SVC:$TAG ==="
   trivy image --severity CRITICAL,HIGH --ignore-unfixed "$SVC:$TAG"
-  trivy image --severity CRITICAL,HIGH --ignore-unfixed --format json --output "/tmp/trivy-image-${SVC}.json" "$SVC:$TAG"
-  echo "Count for $SVC: $(bash .github/scripts/trivy-report.sh count "/tmp/trivy-image-${SVC}.json")"
 done
+# Expected: Total: 0 (HIGH: 0, CRITICAL: 0) on every image
 ```
-
-* **Expected Output**: Every service reports `Total: 0 (HIGH: 0, CRITICAL: 0)` and count `0`.
 
 ---
 
-### Step 9: AWS IAM & ECR Registry Authentication
+### Step 9: AWS IAM & Amazon ECR Login
 
 ```bash
-# 1. Confirm AWS IAM identity
 ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 REGION="us-east-1"
-echo "Account: $ACCOUNT_ID | Region: $REGION"
 
-# 2. Authenticate Docker daemon to Amazon ECR (token valid for 12 hours)
 aws ecr get-login-password --region "$REGION" | \
   docker login --username AWS --password-stdin "${ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com"
-# Expected output: Login Succeeded
+# Expected: Login Succeeded
 ```
 
 ---
 
-### Step 10: Push Images to Amazon ECR & Verify
+### Step 10: Push Images to Amazon ECR & Live Smoke Test on Ports 3000/3001
 
 ```bash
 cd ~/devops-prd-project
@@ -533,6 +631,7 @@ TAG="nonprod-$(git rev-parse --short HEAD)"
 ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 REGION="us-east-1"
 
+# 10A. Tag and push all 7 non-production images to ECR
 for SVC in auth gateway orders order-service product-service user-service frontend; do
   ECR_URI="${ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com/boutique-${SVC}"
   docker tag "${SVC}:${TAG}" "${ECR_URI}:${TAG}"
@@ -541,39 +640,46 @@ for SVC in auth gateway orders order-service product-service user-service fronte
   docker push "${ECR_URI}:nonprod-latest"
 done
 
-# Verify pushed tags in Amazon ECR via CLI
+# 10B. Verify tags in AWS ECR
 for SVC in auth gateway orders order-service product-service user-service frontend; do
-  echo "=== ECR tags for boutique-${SVC} ==="
-  aws ecr describe-images \
-    --repository-name "boutique-${SVC}" \
-    --region "$REGION" \
-    --query "imageDetails[*].imageTags" \
-    --output text
+  echo "=== ECR boutique-${SVC} ==="
+  aws ecr describe-images --repository-name "boutique-${SVC}" --region "$REGION" --query "imageDetails[*].imageTags" --output text
 done
-```
 
-* **AWS Console UI Check**: Open **AWS Console → Elastic Container Registry → Repositories → `boutique-*`** → confirm tags `nonprod-<sha>` and `nonprod-latest` are listed with **Scan status** clean.
+# 10C. Live Docker Compose Smoke Test on Ubuntu (checks non-root frontend port 3000->8080 & gateway 3001)
+cd ~/devops-prd-project/projects/boutique-microservices
+docker compose up -d --build
+docker ps
+sudo ss -tulpn | grep -E '3000|3001'
+curl -I http://127.0.0.1:3000
+curl -s http://127.0.0.1:3001/health
+```
 
 ---
 
-## 5. Part D: Troubleshooting & Cleanup Checklist
+## 6. Part D: Troubleshooting Matrix & Free Tier Cleanup
 
-| Symptom / Issue | Root Cause | Exact Fix |
+| Error / Symptom | Root Cause | Fix |
 | :--- | :--- | :--- |
-| **`git push` rejected for `.github/workflows/*.yml`** | GitHub PAT lacks `workflow` scope. | Regenerate PAT with both `repo` and `workflow` checkboxes enabled. |
-| **`permission denied` running `docker build`** | User not in `docker` group or session not refreshed. | Run `sudo usermod -aG docker "$USER" && newgrp docker`. |
-| **React build killed (`Killed` / exit 137)** | EC2 ran out of RAM during Webpack bundling. | Verify 4GB swap is active with `free -h` (see Step A1). |
-| **SonarQube container exits immediately (`max_map_count`)** | Host `vm.max_map_count` below `262144`. | Run `sudo sysctl -w vm.max_map_count=262144` and `docker start sonarqube`. |
-| **`npm audit` fails with `ELOCKVERIFY` / missing lockfile** | Services do not commit `package-lock.json`. | Always run `npm install --package-lock-only --ignore-scripts --omit=dev` before `npm audit`. |
-| **ECR `RepositoryNotFoundException`** | ECR repositories (`boutique-*`) not provisioned yet. | Run Terraform in `projects/Infrastructure` or create `boutique-<service>` repos in ECR. |
+| **OWASP Dependency-Check returns HTTP `403` / hangs** | Missing or rate-limited `NVD_API_KEY`. | Request free key at `nvd.nist.gov`, pass `--nvdApiKey` locally, or add secret `NVD_API_KEY` in GitHub. |
+| **SonarQube container exits with exit code `1` or `78`** | `vm.max_map_count` too low or insufficient swap/RAM. | Run `sudo sysctl -w vm.max_map_count=262144` and confirm 4GB swap is active (`free -h`). |
+| **Browser cannot reach `http://<EC2-IP>:9000` or `:3000`** | EC2 Security Group blocks port OR process bound to `127.0.0.1`. | Run `sudo ss -tulpn \| grep 9000` (must show `0.0.0.0:9000`), allow port in EC2 SG, or use `ssh -L`. |
+| **`trivy fs` flags `package-lock.json` findings** | Temporary lockfile left behind after `npm audit` or OWASP scan. | Run `find projects/boutique-microservices -maxdepth 4 -name "package-lock.json" -delete`. |
+| **React build fails inside `projects/boutique-microservices/frontend`** | Monorepo workspace hoisting pulls backend `typescript@^5.2.2`. | Always build frontend in isolated `/tmp/frontend-build`. |
+| **Email report skipped in GitHub Actions** | Missing one of `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_TO`. | Check `6. Pipeline Summary & Email Report` summary text and verify secrets in Repo Settings. |
 
-### Free Tier Resource Cleanup on Ubuntu (After Testing)
+### Cleanup After Live Testing (Saves Free Tier RAM & Disk)
 
 ```bash
-# Stop and remove local SonarQube container (frees ~1.5 GB RAM)
-docker rm -f sonarqube 2>/dev/null || true
+# 1. Stop local boutique Docker Compose stack
+cd ~/devops-prd-project/projects/boutique-microservices
+docker compose down
 
-# Clean up temporary build artifacts & local Docker images
-rm -f /tmp/trivy-*.json
-docker system prune -af
+# 2. Stop SonarQube when not scanning (keeps data in sonarqube_data volume)
+docker stop sonarqube
+# To start again later: docker start sonarqube
+
+# 3. Clean temporary files and unused images
+rm -rf /tmp/frontend-build /tmp/owasp-reports /tmp/trivy-*.json
+docker image prune -f
 ```

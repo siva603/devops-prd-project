@@ -60,7 +60,7 @@ const Orders: React.FC = () => {
     };
 
     if (user) {
-      loadOrders();
+      void loadOrders();
     }
   }, [user]);
 
@@ -202,7 +202,7 @@ const Orders: React.FC = () => {
                             {order.items.length} {order.items.length === 1 ? 'Item' : 'Items'}
                           </Typography>
                           <Typography variant="h6" color="primary">
-                            ${typeof order.totalAmount === 'string' ? parseFloat(order.totalAmount).toFixed(2) : order.totalAmount.toFixed(2)}
+                            ${typeof order.totalAmount === 'string' ? Number.parseFloat(order.totalAmount).toFixed(2) : order.totalAmount.toFixed(2)}
                           </Typography>
                         </Box>
                       </AccordionSummary>
@@ -226,12 +226,12 @@ const Orders: React.FC = () => {
                                 </ListItemIcon>
                                 <ListItemText
                                   primary={item.product.name}
-                                  secondary={`Quantity: ${item.quantity} × $${typeof item.price === 'string' ? parseFloat(item.price).toFixed(2) : item.price.toFixed(2)}`}
+                                  secondary={`Quantity: ${item.quantity} × $${typeof item.price === 'string' ? Number.parseFloat(item.price).toFixed(2) : item.price.toFixed(2)}`}
                                   primaryTypographyProps={{ variant: 'subtitle2' }}
                                   secondaryTypographyProps={{ variant: 'body2' }}
                                 />
                                 <Typography variant="subtitle1" sx={{ minWidth: 80, textAlign: 'right' }}>
-                                  ${((typeof item.price === 'string' ? parseFloat(item.price) : item.price) * item.quantity).toFixed(2)}
+                                  ${((typeof item.price === 'string' ? Number.parseFloat(item.price) : item.price) * item.quantity).toFixed(2)}
                                 </Typography>
                               </ListItem>
                               {index < order.items.length - 1 && <Divider />}

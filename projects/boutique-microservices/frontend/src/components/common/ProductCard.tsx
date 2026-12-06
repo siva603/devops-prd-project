@@ -271,8 +271,8 @@ const ProductCard: React.FC<ProductCardProps> = ({
             fontWeight="bold"
           >
             ${(() => {
-              const price = typeof product.price === 'string' ? parseFloat(product.price) : product.price;
-              return isNaN(price) || !isFinite(price) ? '0.00' : price.toFixed(2);
+              const price = typeof product.price === 'string' ? Number.parseFloat(product.price) : product.price;
+              return Number.isNaN(price) || !Number.isFinite(price) ? '0.00' : price.toFixed(2);
             })()}
           </Typography>
           
@@ -283,8 +283,8 @@ const ProductCard: React.FC<ProductCardProps> = ({
               sx={{ textDecoration: 'line-through' }}
             >
               ${(() => {
-                const price = typeof product.originalPrice === 'string' ? parseFloat(product.originalPrice) : product.originalPrice;
-                return isNaN(price) || !isFinite(price) ? '0.00' : price.toFixed(2);
+                const price = typeof product.originalPrice === 'string' ? Number.parseFloat(product.originalPrice) : product.originalPrice;
+                return Number.isNaN(price) || !Number.isFinite(price) ? '0.00' : price.toFixed(2);
               })()}
             </Typography>
           )}

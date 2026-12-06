@@ -68,7 +68,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
 
-    initAuth();
+    void initAuth();
   }, []);
 
   const login = async (email: string, password: string) => {

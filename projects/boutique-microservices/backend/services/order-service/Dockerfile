@@ -21,8 +21,8 @@ RUN npm install --omit=dev \
               /usr/local/bin/yarnpkg \
               /root/.npm
 
-# Copy source code
-COPY . .
+# Copy source code only (avoid copying sensitive/non-runtime files recursively)
+COPY src ./src
 
 # Create non-root user
 RUN addgroup -g 1001 -S nodejs

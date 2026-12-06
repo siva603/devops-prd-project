@@ -85,7 +85,7 @@ const ProductDetail: React.FC = () => {
       }
     };
 
-    loadProduct();
+    void loadProduct();
   }, [id, navigate]);
 
   const handleAddToCart = () => {
@@ -209,15 +209,15 @@ const ProductDetail: React.FC = () => {
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 3 }}>
                   <Typography variant="h4" color="primary" sx={{ fontWeight: 700 }}>
                     ${(() => {
-                      const price = typeof product.price === 'string' ? parseFloat(product.price) : product.price;
-                      return isNaN(price) || !isFinite(price) ? '0.00' : price.toFixed(2);
+                      const price = typeof product.price === 'string' ? Number.parseFloat(product.price) : product.price;
+                      return Number.isNaN(price) || !Number.isFinite(price) ? '0.00' : price.toFixed(2);
                     })()}
                   </Typography>
                   {product.originalPrice && product.originalPrice > product.price && (
                     <Typography variant="h6" color="text.secondary" sx={{ textDecoration: 'line-through' }}>
                       ${(() => {
-                        const price = typeof product.originalPrice === 'string' ? parseFloat(product.originalPrice) : product.originalPrice;
-                        return isNaN(price) || !isFinite(price) ? '0.00' : price.toFixed(2);
+                        const price = typeof product.originalPrice === 'string' ? Number.parseFloat(product.originalPrice) : product.originalPrice;
+                        return Number.isNaN(price) || !Number.isFinite(price) ? '0.00' : price.toFixed(2);
                       })()}
                     </Typography>
                   )}
@@ -455,8 +455,8 @@ const ProductDetail: React.FC = () => {
                       <Typography variant="h6">{relatedProduct.name}</Typography>
                       <Typography variant="h6" color="primary">
                         ${(() => {
-                          const price = typeof relatedProduct.price === 'string' ? parseFloat(relatedProduct.price) : relatedProduct.price;
-                          return isNaN(price) || !isFinite(price) ? '0.00' : price.toFixed(2);
+                          const price = typeof relatedProduct.price === 'string' ? Number.parseFloat(relatedProduct.price) : relatedProduct.price;
+                          return Number.isNaN(price) || !Number.isFinite(price) ? '0.00' : price.toFixed(2);
                         })()}
                       </Typography>
                     </CardContent>

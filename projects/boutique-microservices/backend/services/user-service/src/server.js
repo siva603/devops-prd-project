@@ -5,6 +5,7 @@ const { Pool } = require("pg");
 require("dotenv").config();
 
 const app = express();
+app.disable("x-powered-by");
 app.use(express.json());
 
 const pool = new Pool({

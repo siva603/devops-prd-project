@@ -4,6 +4,7 @@ const cors = require('cors');
 require('dotenv').config();
 
 const app = express();
+app.disable('x-powered-by');
 app.use(cors({
   origin: ['http://localhost:3000', 'http://localhost:3001'],
   credentials: true
@@ -12,7 +13,7 @@ app.use(express.json());
 
 const pool = new Pool({
   host: process.env.DB_HOST || 'localhost',
-  port: parseInt(process.env.DB_PORT || '5432'),
+  port: Number.parseInt(process.env.DB_PORT || '5432', 10),
   database: process.env.DB_NAME || 'boutique_auth',
   user: process.env.DB_USER || 'postgres',
   password: process.env.DB_PASSWORD || 'password',
@@ -34,8 +35,8 @@ app.get('/products', async (req, res) => {
       maxPrice
     } = req.query;
 
-    const pageNum = parseInt(page);
-    const limitNum = parseInt(limit);
+    const pageNum = Number.parseInt(page, 10);
+    const limitNum = Number.parseInt(limit, 10);
     const offset = (pageNum - 1) * limitNum;
 
     let whereClause = 'WHERE 1=1';
@@ -75,7 +76,7 @@ app.get('/products', async (req, res) => {
       pool.query(productsQuery, queryParams)
     ]);
 
-    const total = parseInt(countResult.rows[0].total);
+    const total = Number.parseInt(countResult.rows[0].total, 10);
     const totalPages = Math.ceil(total / limitNum);
 
     const response = {

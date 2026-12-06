@@ -17,7 +17,7 @@ export const connectDB = async (): Promise<void> => {
     } else {
       pool = new Pool({
         host: process.env.DB_HOST || 'localhost',
-        port: parseInt(process.env.DB_PORT || '5432'),
+        port: Number.parseInt(process.env.DB_PORT || '5432', 10),
         database: process.env.DB_NAME || 'users_db',
         user: process.env.DB_USER || 'postgres',
         password: process.env.DB_PASSWORD || 'password',

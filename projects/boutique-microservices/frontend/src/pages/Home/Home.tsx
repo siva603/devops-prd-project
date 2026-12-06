@@ -47,7 +47,7 @@ const Home: React.FC = () => {
       }
     };
 
-    loadProducts();
+    void loadProducts();
   }, []);
 
   if (loading) {
