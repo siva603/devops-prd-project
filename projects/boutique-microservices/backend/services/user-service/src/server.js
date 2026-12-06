@@ -61,7 +61,7 @@ app.post("/login", async (req, res) => {
   res.json({ token });
 });
 
-if (require.main === module) {
+if (process.env.NODE_ENV !== 'test') {
   app.listen(process.env.PORT, async () => {
     await init();
     console.log("User Service running");

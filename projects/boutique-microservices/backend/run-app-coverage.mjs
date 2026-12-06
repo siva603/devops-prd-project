@@ -82,6 +82,7 @@ test(`app smoke & route coverage for ${targetRelPath}`, async () => {
       assert.equal(productsRes.status, 200);
     }
   } finally {
+    server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
   }
 });

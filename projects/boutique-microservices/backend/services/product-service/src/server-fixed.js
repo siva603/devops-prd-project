@@ -122,7 +122,7 @@ app.get('/products/:id', async (req, res) => {
 });
 
 const PORT = process.env.PORT || 3003;
-if (require.main === module) {
+if (process.env.NODE_ENV !== 'test') {
   app.listen(PORT, () => {
     console.log(`Product service running on port ${PORT}`);
   });

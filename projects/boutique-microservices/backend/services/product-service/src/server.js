@@ -30,7 +30,7 @@ app.delete("/products/:id", async (req, res) => {
 
 const PORT = process.env.PORT || 5001;
 
-if (require.main === module) {
+if (process.env.NODE_ENV !== 'test') {
   app.listen(PORT, async () => {
     console.log(`Product Service running on ${PORT}`);
     await productModel.init();

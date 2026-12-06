@@ -15,7 +15,7 @@ setInterval(() => {
       ipStore.delete(ip);
     }
   }
-}, 300000);
+}, 300000).unref();
 
 export interface RateLimitOptions {
   windowMs?: number; // Time window in milliseconds (default: 60,000ms = 1 min)
