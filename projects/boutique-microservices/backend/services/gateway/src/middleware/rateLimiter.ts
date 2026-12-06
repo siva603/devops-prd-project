@@ -7,7 +7,7 @@ interface RateLimitRecord {
 const ipStore = new Map<string, RateLimitRecord>();
 
 // Clean up stale IP records every 5 minutes to prevent memory leak
-setInterval(() => {
+const cleanupTimer = setInterval(() => {
   const now = Date.now();
   for (const [ip, record] of ipStore.entries()) {
     record.timestamps = record.timestamps.filter(ts => now - ts < 300000);
@@ -15,7 +15,8 @@ setInterval(() => {
       ipStore.delete(ip);
     }
   }
-}, 300000).unref();
+}, 300000);
+cleanupTimer.unref();
 
 export interface RateLimitOptions {
   windowMs?: number; // Time window in milliseconds (default: 60,000ms = 1 min)

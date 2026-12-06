@@ -23,7 +23,7 @@ const Login: React.FC = () => {
     
     try {
       await login(email, password);
-      navigate('/');
+      void navigate('/');
     } catch (error) {
       // Error is handled by the auth context
     }

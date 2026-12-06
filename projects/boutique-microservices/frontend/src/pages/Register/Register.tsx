@@ -87,7 +87,7 @@ const Register: React.FC = () => {
         lastName: formData.lastName,
       });
 
-      navigate('/login');
+      void navigate('/login');
     } catch (error: any) {
       setError(error.response?.data?.error || error.response?.data?.message || 'Registration failed');
     } finally {

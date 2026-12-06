@@ -37,7 +37,7 @@ const Cart: React.FC = () => {
 
   const handleCheckout = () => {
     // In a real app, this would navigate to checkout
-    navigate('/checkout');
+    void navigate('/checkout');
   };
 
   const handleQuantityChange = (productId: string, delta: number) => {

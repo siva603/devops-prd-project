@@ -80,7 +80,7 @@ const ProductDetail: React.FC = () => {
         setProduct(productData);
       } catch (error) {
         console.error('Error loading product:', error);
-        navigate('/products');
+        void navigate('/products');
       } finally {
         setLoading(false);
       }
