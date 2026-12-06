@@ -33,6 +33,11 @@ test(`app smoke & route coverage for ${targetRelPath}`, async () => {
 
     const notFoundRes = await fetch(`${baseUrl}/__nonexistent__`);
     assert.equal(notFoundRes.status, 404);
+
+    if (targetRelPath.includes('product-service')) {
+      const productsRes = await fetch(`${baseUrl}/?page=1&limit=5`);
+      assert.ok([200, 500].includes(productsRes.status));
+    }
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

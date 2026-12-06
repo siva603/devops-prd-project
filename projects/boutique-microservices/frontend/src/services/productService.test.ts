@@ -82,4 +82,23 @@ describe('productService', () => {
     expect(product.id).toBe('3');
     expect(product.price).toBe(649);
   });
+
+  test('getByCategory and search call expected endpoints', async () => {
+    mockedGet.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ data: [] });
+
+    await expect(productService.getByCategory('Dresses')).resolves.toEqual([]);
+    await expect(productService.search('silk')).resolves.toEqual([]);
+    expect(mockedGet).toHaveBeenCalledWith('/products?category=Dresses');
+    expect(mockedGet).toHaveBeenCalledWith('/products/search?q=silk');
+  });
+
+  test('getAll and getById rethrow request failures', async () => {
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    mockedGet.mockRejectedValueOnce({ response: { status: 500, data: 'err' } });
+    await expect(productService.getAll()).rejects.toBeDefined();
+
+    mockedGet.mockRejectedValueOnce(new Error('not found'));
+    await expect(productService.getById('missing')).rejects.toThrow('not found');
+    spy.mockRestore();
+  });
 });

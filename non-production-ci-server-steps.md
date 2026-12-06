@@ -520,7 +520,7 @@ cp -r projects/boutique-microservices/frontend /tmp/frontend-test
   cd /tmp/frontend-test
   npm install --legacy-peer-deps --no-audit >/dev/null
   CI=true npx react-scripts test --coverage --watchAll=false --coverageReporters=lcov --coverageReporters=text
-  sed -i 's|^SF:src/|SF:projects/boutique-microservices/frontend/src/|g' coverage/lcov.info
+  sed -i 's|^SF:src/|SF:frontend/src/|g' coverage/lcov.info
 )
 mkdir -p projects/boutique-microservices/frontend/coverage
 cp /tmp/frontend-test/coverage/lcov.info projects/boutique-microservices/frontend/coverage/lcov.info
@@ -545,8 +545,8 @@ for SVC in auth gateway orders product-service user-service; do
     --test-reporter=lcov --test-reporter-destination="$LCOV_TMP" \
     projects/boutique-microservices/backend/run-app-coverage.mjs
   sed -e 's|\\|/|g' \
-      -e "s|^SF:.*/services/${SVC}/src/|SF:projects/boutique-microservices/backend/services/${SVC}/src/|g" \
-      -e "s|^SF:src/|SF:projects/boutique-microservices/backend/services/${SVC}/src/|g" \
+      -e "s|^SF:.*/services/${SVC}/src/|SF:backend/services/${SVC}/src/|g" \
+      -e "s|^SF:src/|SF:backend/services/${SVC}/src/|g" \
       "$LCOV_TMP" >> projects/boutique-microservices/backend/coverage/lcov.info
   rm -f "$LCOV_TMP"
 done
@@ -556,7 +556,8 @@ done
 trivy config --severity CRITICAL,HIGH .
 # Expected: 0 HIGH/CRITICAL misconfigurations
 
-# 5C. Run SonarQube Scanner (reads sonar-project.properties automatically, including LCOV coverage)
+# 5C. Run SonarQube Scanner from projects/boutique-microservices (reads sonar-project.properties + LCOV coverage automatically)
+cd ~/devops-prd-project/projects/boutique-microservices
 docker run --rm \
   --network host \
   -e SONAR_HOST_URL="http://127.0.0.1:9000" \

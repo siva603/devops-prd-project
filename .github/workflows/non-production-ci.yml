@@ -277,9 +277,9 @@ jobs:
           FE_EXIT=${PIPESTATUS[0]}
           set -e
 
-          # Normalize LCOV SF: paths to repository root so SonarQube matches every file cleanly
+          # Normalize LCOV SF: paths to projects/boutique-microservices root so SonarQube matches every file cleanly
           if [ -f coverage/lcov.info ]; then
-            sed -i 's|^SF:src/|SF:projects/boutique-microservices/frontend/src/|g' coverage/lcov.info
+            sed -i 's|^SF:src/|SF:frontend/src/|g' coverage/lcov.info
             mkdir -p "$GITHUB_WORKSPACE/projects/boutique-microservices/frontend/coverage"
             cp coverage/lcov.info "$GITHUB_WORKSPACE/projects/boutique-microservices/frontend/coverage/lcov.info"
           fi
@@ -357,8 +357,8 @@ jobs:
               projects/boutique-microservices/backend/run-app-coverage.mjs >/dev/null 2>&1 || true
             if [ -s "$LCOV_TMP" ]; then
               sed -e 's|\\|/|g' \
-                  -e "s|^SF:.*/services/${SVC}/src/|SF:projects/boutique-microservices/backend/services/${SVC}/src/|g" \
-                  -e "s|^SF:src/|SF:projects/boutique-microservices/backend/services/${SVC}/src/|g" \
+                  -e "s|^SF:.*/services/${SVC}/src/|SF:backend/services/${SVC}/src/|g" \
+                  -e "s|^SF:src/|SF:backend/services/${SVC}/src/|g" \
                   "$LCOV_TMP" >> projects/boutique-microservices/backend/coverage/lcov.info
             fi
             rm -f "$LCOV_TMP"
@@ -448,6 +448,7 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
         with:
+          projectBaseDir: projects/boutique-microservices
           args: >
             -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY || 'boutique-microservices' }}
 
